@@ -1,0 +1,11 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Domain models land with the week-1 schema. The client is generated now so
+// the API can connect and run `SELECT 1` before those tables exist.

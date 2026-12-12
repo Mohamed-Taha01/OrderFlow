@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/coverage
+**/.git
+**/.env
+**/.env.*
+!**/.env.example
+**/playwright-report
+**/test-results
+apps/api/src/generated
+**/*.md
+!apps/api/prisma/**
