@@ -1,5 +1,6 @@
+import { createHash, randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { attempt, closePool, expectPgError, inTransaction } from './support/db';
+import { asApp, attempt, closePool, expectPgError, inTransaction } from './support/db';
 import {
   createOrder,
   createStore,
@@ -336,6 +337,206 @@ describe('record rules', () => {
     await inTransaction(async (client) => {
       const [sql, params] = build(await fixture(client));
       await attempt(client, sql, params);
+    });
+  });
+});
+
+/**
+ * Week 2 (specs/002-store-onboarding/data-model.md): `stores.slug` reserved
+ * words, one store per account (`store_memberships.user_id`), and the
+ * permission keys and owner rule on `store_memberships.permissions`.
+ */
+describe('store and membership rules (week 2)', () => {
+  afterAll(closePool);
+
+  it('refuses a reserved word as a slug', async () => {
+    await inTransaction(async (client) => {
+      for (const slug of ['www', 'api', 'admin', 'app', 'static', 'assets', 'mail']) {
+        await expectPgError(
+          attempt(
+            client,
+            `INSERT INTO stores (name, slug, store_code) VALUES ('X', $1, 'RSVD')`,
+            [slug],
+          ),
+          '23514',
+          'stores_slug_reserved_check',
+        );
+      }
+    });
+  });
+
+  it('lets one account belong to one store only', async () => {
+    await inTransaction(async (client) => {
+      const a = await createStore(client);
+      const b = await createStore(client);
+      const userId = await createUser(client);
+      await attempt(
+        client,
+        'INSERT INTO store_memberships (store_id, user_id) VALUES ($1, $2)',
+        [a.id, userId],
+      );
+      await expectPgError(
+        attempt(
+          client,
+          'INSERT INTO store_memberships (store_id, user_id) VALUES ($1, $2)',
+          [b.id, userId],
+        ),
+        '23505',
+        'store_memberships_user_id_key',
+      );
+    });
+  });
+
+  it('refuses a permission key that plan.md §10 does not list', async () => {
+    await inTransaction(async (client) => {
+      const store = await createStore(client);
+      const userId = await createUser(client);
+      await expectPgError(
+        attempt(
+          client,
+          `INSERT INTO store_memberships (store_id, user_id, permissions)
+           VALUES ($1, $2, ARRAY['orders.confirm', 'orders.delete'])`,
+          [store.id, userId],
+        ),
+        '23514',
+        'store_memberships_permissions_check',
+      );
+      await attempt(
+        client,
+        `INSERT INTO store_memberships (store_id, user_id, permissions)
+         VALUES ($1, $2, ARRAY['orders.confirm', 'customers.read'])`,
+        [store.id, userId],
+      );
+    });
+  });
+
+  it('gives the owner every key, and keeps them when an update tries to remove one', async () => {
+    await inTransaction(async (client) => {
+      const store = await createStore(client);
+      const userId = await createUser(client);
+      const inserted = await client.query<{ permissions: string[] }>(
+        `INSERT INTO store_memberships (store_id, user_id, is_owner)
+         VALUES ($1, $2, true) RETURNING permissions`,
+        [store.id, userId],
+      );
+      expect(inserted.rows[0].permissions).toHaveLength(17);
+
+      const updated = await client.query<{ permissions: string[] }>(
+        `UPDATE store_memberships SET permissions = ARRAY['orders.confirm']
+          WHERE store_id = $1 AND user_id = $2 RETURNING permissions`,
+        [store.id, userId],
+      );
+      expect(updated.rows[0].permissions).toHaveLength(17);
+    });
+  });
+});
+
+describe('member invitation rules (week 2, E-12)', () => {
+  afterAll(closePool);
+
+  /** A store, an employee membership, and the owner who invites them. */
+  async function invitee(client: PoolClient) {
+    const store = await createStore(client);
+    const ownerId = await createUser(client);
+    const userId = await createUser(client);
+    const { rows } = await client.query<{ id: string }>(
+      'INSERT INTO store_memberships (store_id, user_id) VALUES ($1, $2) RETURNING id',
+      [store.id, userId],
+    );
+    return { store, ownerId, membershipId: rows[0].id };
+  }
+
+  async function invite(
+    client: PoolClient,
+    w: Awaited<ReturnType<typeof invitee>>,
+    { token = randomBytes(32), expiresIn = '72 hours' } = {},
+  ) {
+    const hash = createHash('sha256').update(token).digest();
+    const { rows } = await client.query<{ id: string }>(
+      `INSERT INTO member_invitations (store_id, membership_id, token_hash, expires_at, created_by)
+       VALUES ($1, $2, $3, now() + $4::interval, $5) RETURNING id`,
+      [w.store.id, w.membershipId, hash, expiresIn, w.ownerId],
+    );
+    return { id: rows[0].id, hash };
+  }
+
+  it('allows one open invitation per membership', async () => {
+    await inTransaction(async (client) => {
+      const w = await invitee(client);
+      const first = await invite(client, w);
+      await expectPgError(
+        attempt(
+          client,
+          `INSERT INTO member_invitations (store_id, membership_id, token_hash, expires_at, created_by)
+           VALUES ($1, $2, $3, now() + interval '72 hours', $4)`,
+          [w.store.id, w.membershipId, randomBytes(32), w.ownerId],
+        ),
+        '23505',
+        'member_invitations_one_open',
+      );
+
+      // Once the first is revoked, a new one may open.
+      await client.query('UPDATE member_invitations SET revoked_at = now() WHERE id = $1', [first.id]);
+      await invite(client, w);
+    });
+  });
+
+  it('never sets used_at and revoked_at together', async () => {
+    await inTransaction(async (client) => {
+      const w = await invitee(client);
+      const { id } = await invite(client, w);
+      await expectPgError(
+        attempt(
+          client,
+          'UPDATE member_invitations SET used_at = now(), revoked_at = now() WHERE id = $1',
+          [id],
+        ),
+        '23514',
+        'member_invitations_used_or_revoked_check',
+      );
+    });
+  });
+
+  it('lets the application mark an invitation but never delete it or change its token', async () => {
+    await inTransaction(async (client) => {
+      const w = await invitee(client);
+      const { id } = await invite(client, w);
+      await asApp(client, w.store.id);
+
+      await attempt(client, 'UPDATE member_invitations SET used_at = now() WHERE id = $1', [id]);
+      await expectPgError(attempt(client, 'DELETE FROM member_invitations WHERE id = $1', [id]), '42501');
+      await expectPgError(
+        attempt(client, `UPDATE member_invitations SET expires_at = now() + interval '1 year' WHERE id = $1`, [id]),
+        '42501',
+      );
+    });
+  });
+
+  it('find_invitation returns only an open, unexpired invitation, to the application role without a store', async () => {
+    await inTransaction(async (client) => {
+      const w = await invitee(client);
+      const open = await invite(client, w);
+      const other = await invitee(client);
+      const expired = await invite(client, other, { expiresIn: '-1 second' });
+      const used = await invitee(client);
+      const usedInvite = await invite(client, used);
+      await client.query('UPDATE member_invitations SET used_at = now() WHERE id = $1', [usedInvite.id]);
+      const revoked = await invitee(client);
+      const revokedInvite = await invite(client, revoked);
+      await client.query('UPDATE member_invitations SET revoked_at = now() WHERE id = $1', [revokedInvite.id]);
+
+      await asApp(client);
+      const find = async (hash: Buffer) =>
+        (await client.query('SELECT * FROM find_invitation($1)', [hash])).rows;
+
+      expect(await find(open.hash)).toEqual([{ id: open.id, store_id: w.store.id }]);
+      expect(await find(expired.hash)).toEqual([]);
+      expect(await find(usedInvite.hash)).toEqual([]);
+      expect(await find(revokedInvite.hash)).toEqual([]);
+      expect(await find(randomBytes(32))).toEqual([]);
+      // Without the store, the table itself shows nothing.
+      const { rowCount } = await client.query('SELECT 1 FROM member_invitations WHERE id = $1', [open.id]);
+      expect(rowCount).toBe(0);
     });
   });
 });

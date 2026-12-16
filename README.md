@@ -16,7 +16,18 @@ pnpm db:migrate
 pnpm dev
 ```
 
-The storefront is at http://127.0.0.1:5173 and the API is at http://127.0.0.1:3000/api/health.
+The admin is at http://localhost:5173 and the API is at http://127.0.0.1:3000/api/health. Open the admin on `localhost`, the origin in `APP_URL`: the API refuses form posts from any other origin. A store's storefront is at http://localhost:5173/s/{slug} locally and at `{slug}.orderflow.com` in production.
+
+Two database URLs are in `.env`. `MIGRATION_DATABASE_URL` is the table owner that runs migrations. `DATABASE_URL` is the `orderflow_api` login the API uses, which cannot bypass row-level security. `pnpm db:migrate` creates that login, or updates its password, from `APP_DATABASE_PASSWORD`.
+
+To delete one account (and its store, if it owns one) from the dev database, dry run first, then use `finish=COMMIT`:
+
+```bash
+docker compose exec -T postgres psql -U orderflow -d orderflow \
+  -v email=someone@example.com -v finish=ROLLBACK -f - < apps/backend/scripts/delete-account.sql
+```
+
+Leave `MAIL_URL` empty locally. Each mail (email confirmation, password reset, invitation) is then written to `apps/backend/var/mail/` as an `.eml` file, which you can open to follow its link. Set `MAIL_URL` to an SMTP URL (`smtp://user:pass@host:587`) to send real mail.
 
 `pnpm dev` runs the web app, the API, and the shared package watcher. Vite proxies `/api` and `/socket.io` to the API.
 
@@ -25,6 +36,8 @@ The storefront is at http://127.0.0.1:5173 and the API is at http://127.0.0.1:30
 ```bash
 docker compose --profile prod up -d --build
 ```
+
+The `migrate` service runs first: `prisma migrate deploy` as the owner, then the `orderflow_api` login from `APP_DATABASE_PASSWORD`. The API starts only after it succeeds. Set `APP_URL`, `APP_DATABASE_PASSWORD`, `MAIL_URL`, and `MAIL_FROM` in the production environment. The API refuses to start in production without `MAIL_URL`.
 
 Nginx serves the storefront on port 80, proxies `/api` and Socket.IO, and trusts Cloudflare's connecting IP. TLS terminates at Cloudflare.
 
@@ -38,7 +51,7 @@ pnpm test:db
 pnpm test:e2e
 ```
 
-`pnpm test:db` runs the database tests in `apps/backend/test/db` against a separate `orderflow_test` database. The suite drops and recreates that database on every run, so it never touches your dev data.
+`pnpm test:db` runs the database tests in `apps/backend/test/db` against a separate `orderflow_test` database, and `pnpm --filter @orderflow/api test:e2e` runs the API tests against `orderflow_e2e`. Each suite drops and recreates its database on every run, so it never touches your dev data. `pnpm test:e2e` at the root runs the Playwright browser tests on servers of their own: an API on port 3100 with the `orderflow_browser_e2e` database, recreated empty on each run, and a web server on port 5180. Your `pnpm dev` and its data are not touched, and both can run at the same time.
 
 Leave `SENTRY_DSN` and `VITE_SENTRY_DSN` empty until a Sentry project exists. Phone numbers, addresses, and auth headers are removed before an event is sent.
 

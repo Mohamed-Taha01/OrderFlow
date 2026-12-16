@@ -1,7 +1,10 @@
 import { Controller, Get, Res } from '@nestjs/common';
+import { PublicRoute } from '../../common/auth/no-store-required.decorator';
 import type { Response } from 'express';
 import { HealthService } from './health.service';
 
+/** Open to the load balancer and Docker: no session. */
+@PublicRoute()
 @Controller('health')
 export class HealthController {
   constructor(private readonly health: HealthService) {}

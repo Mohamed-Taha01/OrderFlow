@@ -3,6 +3,8 @@
  * Paths are relative to `/api`, which Vite proxies in development and Nginx in production.
  */
 
+import { useUiStore } from '@/stores/ui-store'
+
 const API_PREFIX = '/api'
 
 export class ApiError extends Error {
@@ -38,10 +40,12 @@ async function request<T>(
   const response = await fetch(`${API_PREFIX}${path}`, {
     method,
     credentials: 'include',
-    headers:
-      body === undefined
-        ? { Accept: 'application/json' }
-        : { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      // Mails the request sends (confirmation, reset, invitation) use the screen's language.
+      'Accept-Language': useUiStore.getState().locale,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   })

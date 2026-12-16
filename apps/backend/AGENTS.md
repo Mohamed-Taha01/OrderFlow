@@ -71,6 +71,10 @@ orders/
 - Every query is scoped by the caller's `store_id`. The slug resolves the store but is never an authorization mechanism.
 - Operational writes and reads run through `withTenant(storeId, (tx) => ...)` in `common/tenant`. It opens a transaction and runs `SELECT set_config('app.store_id', $1, true)` so RLS policies see the store. The setting is transaction-local on purpose: Prisma pools connections, and a session-level setting would leak to the next request on that connection.
 - The app connects with a database role that does not own the tables, and operational tables use `FORCE ROW LEVEL SECURITY`, so RLS is never bypassed silently. Migrations run as the owner role.
+- Two database URLs. `MIGRATION_DATABASE_URL` is the owner, for `prisma migrate`, `db:drift`, and `db:app-user`. `DATABASE_URL` is the `orderflow_api` login (member of `orderflow_app`, `NOBYPASSRLS`) that the API uses. No migration creates `orderflow_api`, because its password must not be in a migration: `pnpm --filter @orderflow/api db:app-user` creates it or updates its password from `APP_DATABASE_PASSWORD`. `db:migrate` and `db:deploy` run it after migrating.
+- Before a store is known, use `withUser(userId, …)`: it sets `app.user_id`, which lets a member read their own `store_memberships` row and nothing else. `users`, `auth_sessions`, and `auth_email_tokens` are global, with no RLS.
+- The only read without a store is through a `SECURITY DEFINER` function such as `find_invitation(token_hash)`, which returns ids, never rows. The service then opens `withTenant` with the store it found.
+- Admin routes take the store from `@Member()`, which `ActiveMemberGuard` loads on every request. A path, query, or body never carries a store id or a slug. A route that needs a permission box uses `@RequirePermission(key)`: `PermissionGuard` refuses with 403 and writes a `permission_denials` row. A route before any store (sign-in, `auth/me`, store creation) is `@NoStoreRequired()`, or `@PublicRoute()` with no session.
 - Status changes run in one transaction and write a status-history row (see `.specify/memory/constitution.md`).
 
 ### Shared contract
@@ -87,9 +91,11 @@ Scenario tests from plan.md §17 live in `test/db/`, named after the scenario (`
 
 ### Migrations
 
-Prisma generates tables, enums, and foreign keys. CHECK constraints, partial unique indexes, functions, triggers, and grants go in hand-written migrations (`prisma migrate dev --create-only --name <name>`). Two rules:
+Prisma generates tables, enums, and foreign keys. CHECK constraints, partial unique indexes, functions, triggers, and grants go in hand-written migrations (`prisma migrate dev --create-only --name <name>`). The rules:
 
 - A new table needs its `orderflow_app` grants in the same migration. UPDATE is granted as a column list without `id` and `store_id` (see `prisma/migrations/*_app_role`).
+- A new table with `store_id` also needs, in the same migration, `ENABLE` and `FORCE ROW LEVEL SECURITY` and the policy `TO orderflow_app USING (store_id = app_store_id()) WITH CHECK (store_id = app_store_id())` (see `prisma/migrations/*_rls`). `test/db/row-level-security.db-spec.ts` fails until it has them.
+- When `prisma migrate dev` refuses to run non-interactively (it does for a new unique index), write the SQL from `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` into a new migration folder and run `pnpm db:deploy`.
 - `pnpm --filter @orderflow/api db:drift` must report no difference.
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.

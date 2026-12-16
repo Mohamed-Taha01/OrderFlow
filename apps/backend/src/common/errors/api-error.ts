@@ -1,0 +1,87 @@
+import { HttpException, HttpStatus } from '@nestjs/common';
+
+/**
+ * The one error body every API answer uses (research.md R11,
+ * contracts/http-api.md): a stable `code` the screens translate, an English
+ * `message` for people reading logs, and `fields` for form errors.
+ */
+export interface ApiErrorBody {
+  code: string;
+  message: string;
+  fields?: Record<string, string>;
+}
+
+export class ApiError extends HttpException {
+  constructor(
+    status: HttpStatus,
+    code: string,
+    message: string,
+    fields?: Record<string, string>,
+  ) {
+    const body: ApiErrorBody = fields ? { code, message, fields } : { code, message };
+    super(body, status);
+  }
+}
+
+interface StandardIssue {
+  readonly message: string;
+  readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>;
+}
+
+function issuePath(issue: StandardIssue): string {
+  return (issue.path ?? [])
+    .map((part) => String(typeof part === 'object' ? part.key : part))
+    .join('.');
+}
+
+/**
+ * The `exceptionFactory` of the global StandardSchemaValidationPipe: input
+ * that fails a shared schema becomes 400 `invalid_input` with the first
+ * message per field. Shared schemas use codes as messages
+ * (`password_too_short`), so the screens can translate them.
+ */
+export function validationError(issues: readonly StandardIssue[]): ApiError {
+  const fields: Record<string, string> = {};
+  for (const issue of issues) {
+    const path = issuePath(issue) || '_';
+    fields[path] ??= issue.message;
+  }
+  return new ApiError(
+    HttpStatus.BAD_REQUEST,
+    'invalid_input',
+    'The request does not match the expected input.',
+    fields,
+  );
+}
+
+/** Whether `error` is a Prisma unique violation (P2002) on the named constraint. */
+export function isUniqueViolation(error: unknown, constraint: string): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as { code?: unknown; meta?: unknown };
+  if (candidate.code !== 'P2002') return false;
+  // With the pg driver adapter the constraint name sits in the adapter's
+  // error details; without it, in `meta.target`. Search both.
+  return JSON.stringify(candidate.meta ?? {}).includes(constraint);
+}
+
+/**
+ * Turns a unique violation on one of `map`'s constraints into 409 with the
+ * matching field marked `taken` (FR-011). Returns null for anything else,
+ * so the caller rethrows it.
+ */
+export function uniqueViolationToFields(
+  error: unknown,
+  map: Readonly<Record<string, string>>,
+): ApiError | null {
+  for (const [constraint, field] of Object.entries(map)) {
+    if (isUniqueViolation(error, constraint)) {
+      return new ApiError(
+        HttpStatus.CONFLICT,
+        `${field}_taken`,
+        `This ${field} is already taken.`,
+        { [field]: 'taken' },
+      );
+    }
+  }
+  return null;
+}

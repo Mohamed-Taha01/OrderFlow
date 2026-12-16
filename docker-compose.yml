@@ -30,6 +30,22 @@ services:
       timeout: 3s
       retries: 10
 
+  # Runs once before the API: migrations as the owner, then the API's login
+  # (research.md R7). The API itself never gets the owner's URL.
+  migrate:
+    profiles: ["prod"]
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    working_dir: /app/apps/backend
+    command: ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node_modules/.bin/ts-node --transpile-only scripts/ensure-app-user.ts"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/${POSTGRES_DB:-orderflow}
+      APP_DATABASE_PASSWORD: ${APP_DATABASE_PASSWORD:?set APP_DATABASE_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     profiles: ["prod"]
     build:
@@ -38,11 +54,16 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/${POSTGRES_DB:-orderflow}
+      DATABASE_URL: postgresql://orderflow_api:${APP_DATABASE_PASSWORD:?set APP_DATABASE_PASSWORD}@postgres:5432/${POSTGRES_DB:-orderflow}
       REDIS_URL: redis://redis:6379
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost}
+      APP_URL: ${APP_URL:-http://localhost}
+      MAIL_URL: ${MAIL_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-OrderFlow <no-reply@localhost>}
       SENTRY_DSN: ${SENTRY_DSN:-}
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:

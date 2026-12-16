@@ -16,3 +16,8 @@ blob-report
 apps/backend/src/generated
 .pnpm-store
 .claude/settings.local.json
+
+# Dev mail output and other local runtime files
+apps/backend/var/
+# The API build the Playwright run starts (playwright.config.ts).
+apps/backend/dist-e2e/

@@ -32,7 +32,10 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://orderflow:orderflow@localhost:5432/orderflow
+      MIGRATION_DATABASE_URL: postgresql://orderflow:orderflow@localhost:5432/orderflow
+      APP_DATABASE_PASSWORD: orderflow_api_ci
+      DATABASE_URL: postgresql://orderflow_api:orderflow_api_ci@localhost:5432/orderflow
+      APP_URL: http://localhost:5173
       REDIS_URL: redis://localhost:6379
       WEB_ORIGIN: http://localhost:5173
       ORDERFLOW_INTEGRATION: "1"
@@ -48,10 +51,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      # Migrations as the owner, then the API's login (research.md R7), before
+      # anything connects as orderflow_api.
+      - run: pnpm --filter @orderflow/api db:deploy
       - run: pnpm test
-      - run: pnpm --filter @orderflow/api exec prisma migrate deploy
       - run: pnpm --filter @orderflow/api db:drift
       - run: pnpm test:db
+      - run: pnpm --filter @orderflow/api test:e2e
       - run: pnpm --filter @orderflow/api exec prisma validate
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium

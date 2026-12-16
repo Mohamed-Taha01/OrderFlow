@@ -1,5 +1,11 @@
 const SENSITIVE_KEY =
-  /^(phone|phonee164|mobile|address|street|landmark|governorate|area|fullname|customername|customer)$/i;
+  /^(phone|phonee164|mobile|address|street|landmark|governorate|area|fullname|customername|customer|password|passwordhash|newpassword|token|tokenhash|sid)$/i;
+
+/** Emailed links carry their token in the query: `/verify-email?token=…`. */
+const TOKEN_IN_TEXT = /([?&]token=)[^&\s#"']+/gi;
+
+/** Headers that carry a session or a secret. */
+const SENSITIVE_HEADER = /^(authorization|cookie|set-cookie|x-csrf-token)$/i;
 
 const PHONE_IN_TEXT =
   /(?:\+20[\s-]?(?:10|11|12|15)[\s-]?\d{4}[\s-]?\d{4}|01[0125][\s-]?\d{4}[\s-]?\d{4})/g;
@@ -10,7 +16,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function walk(value: unknown, seen: WeakSet<object>): unknown {
   if (typeof value === 'string') {
-    return value.replace(PHONE_IN_TEXT, '[redacted]');
+    return value.replace(PHONE_IN_TEXT, '[redacted]').replace(TOKEN_IN_TEXT, '$1[redacted]');
   }
 
   if (!isRecord(value) && !Array.isArray(value)) {
@@ -36,7 +42,10 @@ function walk(value: unknown, seen: WeakSet<object>): unknown {
   return output;
 }
 
-/** Removes phone numbers and address fields before an event leaves the process. */
+/**
+ * Removes phone numbers, address fields, passwords, and tokens (also in
+ * links) before an event leaves the process (constitution VII).
+ */
 export function scrubPii<T>(value: T): T {
   return walk(value, new WeakSet()) as T;
 }
@@ -52,7 +61,7 @@ export function scrubSentryEvent<T>(event: T): T {
   const headers = scrubbed.request?.headers;
   if (headers) {
     for (const key of Object.keys(headers)) {
-      if (/^(authorization|cookie)$/i.test(key)) {
+      if (SENSITIVE_HEADER.test(key)) {
         delete headers[key];
       }
     }

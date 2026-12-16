@@ -7,7 +7,8 @@ COPY packages/shared/package.json packages/shared/package.json
 RUN pnpm install --frozen-lockfile --filter @orderflow/api...
 COPY packages/shared packages/shared
 COPY apps/backend apps/backend
-ENV DATABASE_URL=postgresql://orderflow:orderflow@localhost:5432/orderflow
+# prisma generate reads the config, which needs a URL; nothing connects at build time.
+ENV MIGRATION_DATABASE_URL=postgresql://build:build@localhost:5432/build
 RUN pnpm --filter @orderflow/shared build \
   && pnpm --filter @orderflow/api exec prisma generate \
   && pnpm --filter @orderflow/api build
