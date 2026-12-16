@@ -2,9 +2,9 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { CacheHealth, DatabaseHealth } from '../src/health/dependencies';
-import { HealthController } from '../src/health/health.controller';
-import { HealthService } from '../src/health/health.service';
+import { CacheHealth, DatabaseHealth } from '../src/infrastructure/health/dependencies';
+import { HealthController } from '../src/infrastructure/health/health.controller';
+import { HealthService } from '../src/infrastructure/health/health.service';
 
 describe('Health (e2e)', () => {
   let app: INestApplication<App>;

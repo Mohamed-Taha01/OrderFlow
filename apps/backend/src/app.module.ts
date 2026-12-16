@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { SentryModule } from '@sentry/nestjs/setup';
-import { validateEnv } from './config/env.schema';
-import { HealthModule } from './health/health.module';
-import { PrismaModule } from './prisma/prisma.module';
-import { QueueModule } from './queue/queue.module';
-import { RealtimeModule } from './realtime/realtime.module';
-import { RedisModule } from './redis/redis.module';
+import { validateEnv } from './infrastructure/config/env.schema';
+import { HealthModule } from './infrastructure/health/health.module';
+import { PrismaModule } from './infrastructure/prisma/prisma.module';
+import { QueueModule } from './infrastructure/queue/queue.module';
+import { RealtimeModule } from './infrastructure/realtime/realtime.module';
+import { RedisModule } from './infrastructure/redis/redis.module';
 
 @Module({
   imports: [
