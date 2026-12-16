@@ -333,7 +333,8 @@ describe('User Story 5: tenant links', () => {
          WHERE c.relkind = 'r'
          ORDER BY c.relname`);
 
-      expect(rows.length).toBe(20);
+      // 20 tables from week 1, plus member_invitations (week 2).
+      expect(rows.length).toBe(21);
       expect(rows.filter((r) => !r.has_fk || !r.has_index)).toEqual([]);
     });
   });

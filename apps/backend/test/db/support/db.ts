@@ -45,9 +45,15 @@ export async function committed<T>(
   }
 }
 
-/** Switches the current transaction to the application's role. */
-export async function asApp(client: PoolClient): Promise<void> {
+/**
+ * Switches the current transaction to the application's role, and sets the
+ * store its row-level security sees, as `withTenant` does (research.md R7).
+ */
+export async function asApp(client: PoolClient, storeId?: string): Promise<void> {
   await client.query('SET LOCAL ROLE orderflow_app');
+  if (storeId) {
+    await client.query(`SELECT set_config('app.store_id', $1, true)`, [storeId]);
+  }
 }
 
 /**

@@ -193,10 +193,14 @@ enum HistorySubject {
 // ---------------------------------------------------------------------------
 
 model User {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email     String   @unique
-  authRef   String?  @unique @map("auth_ref")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email           String    @unique
+  authRef         String?   @unique @map("auth_ref")
+  /// Null for an invited employee who has not set a password yet (week 2, E-12).
+  passwordHash    String?   @map("password_hash")
+  /// Set by email confirmation (E-13) or by accepting an invitation (E-12).
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   memberships           StoreMembership[]
   stockMovements        StockMovement[]
@@ -215,6 +219,7 @@ model User {
   shipmentStatusUpdates Shipment[]           @relation("ShipmentStatusUpdatedBy")
   statusChanges         OrderStatusHistory[]
   permissionDenials     PermissionDenial[]
+  invitationsSent       MemberInvitation[]
 
   @@map("users")
 }
@@ -255,6 +260,7 @@ model Store {
   shipmentItems      ShipmentItem[]
   statusHistory      OrderStatusHistory[]
   permissionDenials  PermissionDenial[]
+  memberInvitations  MemberInvitation[]
 
   @@map("stores")
 }
@@ -262,17 +268,43 @@ model Store {
 model StoreMembership {
   id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   storeId     String           @map("store_id") @db.Uuid
-  userId      String           @map("user_id") @db.Uuid
+  /// One store per account in the pilot (week 2, research.md R5).
+  userId      String           @unique @map("user_id") @db.Uuid
   isOwner     Boolean          @default(false) @map("is_owner")
   status      MembershipStatus @default(Active)
   permissions String[]         @default([])
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  user  User  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  store       Store              @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  invitations MemberInvitation[]
 
   @@unique([storeId, userId])
+  @@unique([storeId, id])
   @@map("store_memberships")
+}
+
+/// An employee's single-use link to set a password (E-12, research.md R4).
+/// Store-scoped with RLS; the accept path finds it through find_invitation().
+model MemberInvitation {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  storeId      String    @map("store_id") @db.Uuid
+  membershipId String    @map("membership_id") @db.Uuid
+  /// SHA-256 of the 32-byte token. The token itself is never stored.
+  tokenHash    Bytes     @unique @map("token_hash")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt       DateTime? @map("used_at") @db.Timestamptz(3)
+  /// Set when a newer invitation replaces this one.
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdBy    String    @map("created_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  store      Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  membership StoreMembership @relation(fields: [storeId, membershipId], references: [storeId, id], onDelete: Restrict)
+  creator    User            @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([storeId, membershipId])
+  @@map("member_invitations")
 }
 
 // ---------------------------------------------------------------------------
@@ -697,4 +729,39 @@ model PermissionDenial {
 
   @@index([storeId, createdAt])
   @@map("permission_denials")
+}
+
+// ---------------------------------------------------------------------------
+// Sign-in (week 2): the stores @nestjs/authentication needs (research.md R1).
+// Global: no store_id, no RLS. Ids are SHA-256 hashes of tokens. user_id is
+// text with no foreign key, because the package's contract tests use ids that
+// are not users.
+// ---------------------------------------------------------------------------
+
+model AuthSession {
+  id           String   @id
+  userId       String   @map("user_id")
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  lastActiveAt DateTime @map("last_active_at") @db.Timestamptz(3)
+  mfa          String?
+  metadata     Json?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model AuthEmailToken {
+  id          String   @id
+  purpose     String
+  userId      String   @map("user_id")
+  email       String
+  fingerprint String?
+  createdAt   DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+  @@map("auth_email_tokens")
 }

@@ -242,16 +242,18 @@ describe('User Story 4: append-only audit trail', () => {
 
   it.each(refused)('refuses %s', async (_name, build) => {
     await inTransaction(async (client) => {
-      const [sql, params] = build(await world(client));
-      await asApp(client);
+      const w = await world(client);
+      const [sql, params] = build(w);
+      await asApp(client, w.storeId);
       await expectPgError(attempt(client, sql, params), '42501');
     });
   });
 
   it.each(allowed)('allows %s', async (_name, build) => {
     await inTransaction(async (client) => {
-      const [sql, params] = build(await world(client));
-      await asApp(client);
+      const w = await world(client);
+      const [sql, params] = build(w);
+      await asApp(client, w.storeId);
       await attempt(client, sql, params);
     });
   });
@@ -268,7 +270,7 @@ describe('User Story 4: append-only audit trail', () => {
       await client.query('DELETE FROM inventory WHERE id = $1', [
         variant.inventoryId,
       ]);
-      await asApp(client);
+      await asApp(client, store.id);
 
       await expectPgError(
         attempt(client, 'DELETE FROM product_variants WHERE id = $1', [
@@ -282,7 +284,7 @@ describe('User Story 4: append-only audit trail', () => {
   it('lets the application call allocate_order_number', async () => {
     await inTransaction(async (client) => {
       const store = await createStore(client);
-      await asApp(client);
+      await asApp(client, store.id);
       const { rows } = await client.query<{ n: string }>(
         'SELECT allocate_order_number($1) AS n',
         [store.id],
@@ -301,7 +303,7 @@ describe('User Story 4: append-only audit trail', () => {
       const order = await createOrder(client, store, {
         lines: [{ variantId: variant.variantId, quantity: 1 }],
       });
-      await asApp(client);
+      await asApp(client, store.id);
 
       await client.query(
         `UPDATE products SET name = 'Renamed product' WHERE id = $1`,

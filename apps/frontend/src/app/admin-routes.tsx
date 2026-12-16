@@ -1,0 +1,135 @@
+import type { Me } from '@orderflow/shared'
+import { LayoutDashboardIcon, LockIcon, UsersIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { PageError, PageLoading } from '@/components/page-state'
+import { useMe } from '@/features/admin/auth/api'
+import { AcceptInvitationPage } from '@/features/admin/auth/accept-invitation-page'
+import { DisabledPage } from '@/features/admin/auth/disabled-page'
+import { ForgotPasswordPage } from '@/features/admin/auth/forgot-password-page'
+import { RegisterPage } from '@/features/admin/auth/register-page'
+import { ResetPasswordPage } from '@/features/admin/auth/reset-password-page'
+import { SignInPage } from '@/features/admin/auth/sign-in-page'
+import { VerifyEmailPage } from '@/features/admin/auth/verify-email-page'
+import { CreateStorePage } from '@/features/admin/stores/create-store-page'
+import { MembersPage } from '@/features/admin/members/members-page'
+import { memberMessages } from '@/features/admin/members/messages'
+import { StoreHomePage } from '@/features/admin/stores/store-home-page'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { messages } from '@/lib/messages'
+import { useUiStore } from '@/stores/ui-store'
+import { AdminLayout, type AdminNavItem } from './layouts/admin-layout'
+import { AuthLayout } from './layouts/auth-layout'
+
+type Step = '/sign-in' | '/verify-email' | '/disabled' | '/create-store' | '/'
+
+/** Where this person belongs now: the first onboarding step they have not done. */
+function stepFor(me: Me | null): Step {
+  if (!me) return '/sign-in'
+  if (!me.user.emailVerified) return '/verify-email'
+  if (me.disabled) return '/disabled'
+  if (!me.membership) return '/create-store'
+  return '/'
+}
+
+/**
+ * Shows `children` only when the person's step is one of `allowed`; anyone
+ * else goes to their own step. The server still checks every request: this
+ * only spares people screens they cannot use.
+ */
+function Gate({ allowed, children }: { allowed: Step[]; children: (me: Me | null) => ReactNode }) {
+  const me = useMe()
+  const location = useLocation()
+  if (me.isPending) return <PageLoading />
+  if (me.isError) return <PageError onRetry={() => void me.refetch()} />
+  const step = stepFor(me.data)
+  if (!allowed.includes(step)) {
+    return <Navigate to={step} replace state={{ from: location.pathname }} />
+  }
+  return children(me.data)
+}
+
+function MemberArea() {
+  const locale = useUiStore((state) => state.locale)
+  const copy = messages(locale)
+  return (
+    <Gate allowed={['/']}>
+      {(me) => {
+        const membership = me!.membership!
+        const nav: AdminNavItem[] = [{ to: '/', label: copy.home, icon: LayoutDashboardIcon }]
+        // FR-016: the team page is the owner's alone; the API refuses anyone else anyway.
+        if (membership.isOwner) {
+          nav.push({ to: '/members', label: memberMessages(locale).title, icon: UsersIcon })
+        }
+        return <AdminLayout membership={membership} email={me!.user.email} nav={nav} />
+      }}
+    </Gate>
+  )
+}
+
+/** An employee who types the address sees an inline notice, not the page. */
+function Members() {
+  const locale = useUiStore((state) => state.locale)
+  const me = useMe()
+  if (!me.data?.membership?.isOwner) {
+    return (
+      <Alert>
+        <LockIcon aria-hidden />
+        <AlertDescription>{memberMessages(locale).notAllowed}</AlertDescription>
+      </Alert>
+    )
+  }
+  return <MembersPage />
+}
+
+function StoreHome() {
+  const me = useMe()
+  const membership = me.data?.membership
+  return membership ? <StoreHomePage membership={membership} /> : null
+}
+
+/** The merchant admin (lazy loaded by router.tsx, so the storefront never downloads it). */
+export default function AdminRoutes() {
+  return (
+    <Routes>
+      <Route element={<AuthLayout />}>
+        <Route
+          path="sign-in"
+          element={<Gate allowed={['/sign-in']}>{() => <SignInPage />}</Gate>}
+        />
+        <Route
+          path="forgot-password"
+          element={<Gate allowed={['/sign-in']}>{() => <ForgotPasswordPage />}</Gate>}
+        />
+        {/* The emailed link works signed in or not: the reset ends every session anyway. */}
+        <Route path="reset-password" element={<ResetPasswordPage />} />
+        <Route path="accept-invitation" element={<AcceptInvitationPage />} />
+        <Route
+          path="disabled"
+          element={<Gate allowed={['/disabled']}>{() => <DisabledPage />}</Gate>}
+        />
+        <Route
+          path="register"
+          element={<Gate allowed={['/sign-in']}>{() => <RegisterPage />}</Gate>}
+        />
+        <Route path="verify-email" element={<VerifyEmailRoute />} />
+        <Route
+          path="create-store"
+          element={<Gate allowed={['/create-store']}>{() => <CreateStorePage />}</Gate>}
+        />
+      </Route>
+      <Route element={<MemberArea />}>
+        <Route index element={<StoreHome />} />
+        <Route path="members" element={<Members />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
+}
+
+/** The emailed link works signed in or not; the "check your mail" notice needs the unverified account. */
+function VerifyEmailRoute() {
+  const location = useLocation()
+  if (new URLSearchParams(location.search).has('token')) return <VerifyEmailPage />
+  return <Gate allowed={['/verify-email']}>{() => <VerifyEmailPage />}</Gate>
+}

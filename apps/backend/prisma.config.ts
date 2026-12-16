@@ -11,6 +11,8 @@ export default defineConfig({
     path: 'prisma/migrations',
   },
   datasource: {
-    url: env('DATABASE_URL'),
+    // The owner: migrations and drift checks run as the role that owns the tables.
+    // The API itself connects as orderflow_api (DATABASE_URL), which RLS applies to.
+    url: env('MIGRATION_DATABASE_URL'),
   },
 });

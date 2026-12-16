@@ -1,12 +1,17 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { SentryModule } from '@sentry/nestjs/setup';
+import { AccessModule } from './common/auth/access.module';
+import { TenantModule } from './common/tenant/tenant.module';
 import { validateEnv } from './infrastructure/config/env.schema';
+import { MailModule } from './infrastructure/mail/mail.module';
 import { HealthModule } from './infrastructure/health/health.module';
 import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { RealtimeModule } from './infrastructure/realtime/realtime.module';
 import { RedisModule } from './infrastructure/redis/redis.module';
+import { AuthModule, authenticationModule } from './modules/auth/auth.module';
+import { StoresModule } from './modules/stores/stores.module';
 
 @Module({
   imports: [
@@ -16,11 +21,19 @@ import { RedisModule } from './infrastructure/redis/redis.module';
       validate: (config: Record<string, unknown>) => validateEnv(config),
     }),
     SentryModule.forRoot(),
+    // First of the guard modules: the sign-in guard must run before the member
+    // and permission guards (research.md R6).
+    authenticationModule,
+    AccessModule,
     PrismaModule,
+    TenantModule,
+    MailModule,
     RedisModule,
     QueueModule,
     RealtimeModule,
     HealthModule,
+    AuthModule,
+    StoresModule,
   ],
 })
 export class AppModule {}

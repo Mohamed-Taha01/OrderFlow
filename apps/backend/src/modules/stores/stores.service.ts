@@ -1,0 +1,75 @@
+import { randomUUID } from 'node:crypto';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import type { CreateStoreInput, Me, PublicStore } from '@orderflow/shared';
+import { ApiError, isUniqueViolation, uniqueViolationToFields } from '../../common/errors/api-error';
+import { TenantService } from '../../common/tenant/tenant.service';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import type { AuthUser } from '../auth/auth-user';
+import { AuthService } from '../auth/auth.service';
+
+const alreadyHasStore = () =>
+  new ApiError(HttpStatus.CONFLICT, 'already_has_store', 'This account already has a store.');
+
+@Injectable()
+export class StoresService {
+  constructor(
+    private readonly tenant: TenantService,
+    private readonly auth: AuthService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /**
+   * US6, FR-024: what the storefront may show about a store, found by its
+   * slug. Only the PublicStore columns are selected; the `stores` read policy
+   * is open, and no other table is touched. Null for an unknown or disabled
+   * store. The slug never grants anything (FR-026).
+   */
+  async findPublicBySlug(slug: string): Promise<PublicStore | null> {
+    const store = await this.prisma.store.findFirst({
+      where: { slug, status: 'Active' },
+      select: { name: true, slug: true, logoUrl: true, primaryColor: true, defaultLanguage: true },
+    });
+    if (!store) return null;
+    return { ...store, defaultLanguage: store.defaultLanguage === 'en' ? 'en' : 'ar' };
+  }
+
+  /**
+   * plan.md §13.1, FR-009: the store, its default warehouse (the week-1
+   * stores_default_warehouse trigger), and the creator's active owner
+   * membership with every permission (the owner trigger), all at once or
+   * not at all. The order counter waits for the first order.
+   *
+   * The id is made here so the transaction can set app.store_id before the
+   * store exists: the RLS policies then accept all three rows.
+   */
+  async create(user: AuthUser, input: CreateStoreInput): Promise<Me> {
+    const existing = await this.tenant.withUser(user.id, (tx) =>
+      tx.storeMembership.findUnique({ where: { userId: user.id }, select: { id: true } }),
+    );
+    if (existing) throw alreadyHasStore();
+
+    const storeId = randomUUID();
+    try {
+      await this.tenant.withTenant(storeId, async (tx) => {
+        await tx.store.create({
+          data: { id: storeId, name: input.name, slug: input.slug, storeCode: input.storeCode },
+          select: { id: true },
+        });
+        await tx.storeMembership.create({
+          data: { storeId, userId: user.id, isOwner: true, status: 'Active' },
+          select: { id: true },
+        });
+      });
+    } catch (error) {
+      // The unique indexes, not a check before the insert, decide races (SC-002).
+      const taken = uniqueViolationToFields(error, {
+        stores_slug_key: 'slug',
+        stores_store_code_key: 'storeCode',
+      });
+      if (taken) throw taken;
+      if (isUniqueViolation(error, 'store_memberships_user_id_key')) throw alreadyHasStore();
+      throw error;
+    }
+    return this.auth.me(user);
+  }
+}
