@@ -49,6 +49,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm --filter @orderflow/api exec prisma migrate deploy
+      - run: pnpm --filter @orderflow/api db:drift
+      - run: pnpm test:db
       - run: pnpm --filter @orderflow/api exec prisma validate
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium

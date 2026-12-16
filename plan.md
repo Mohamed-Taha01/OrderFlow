@@ -8,7 +8,7 @@
 | Initial market | Egypt |
 | Later market | GCC |
 | Product type | Multi-tenant commerce and order-operations platform |
-| Delivery status | Week 0 foundation done (monorepo, Docker, CI, Sentry). Week 1 is next |
+| Delivery status | Weeks 0 and 1 done (foundation; data model, statuses, order-number counter, database tests). Week 2 is next |
 | Initial delivery | Pilot for one store |
 | Capacity | One developer, 3–4 hours per day |
 | Requirements source | `OrderFlow_BRD_AR_v1` (25 November 2026) |
@@ -632,7 +632,7 @@ Staff pick the courier from text or from a list the store maintains, enter an op
 
 # 14. Data Model
 
-This is the starting point for implementation and is reviewed in the week-1 schema. Every operational table carries `store_id`. Use foreign keys. Index `store_id` and the fields used in filters. Inventory and order operations run in transactions. The frontend is not the source of truth.
+This is the starting point for implementation and is reviewed in the week-1 schema. The outcome of that review is decision E-08 in section 24; `specs/001-data-model/data-model.md` holds the full column list. Every operational table carries `store_id`. Use foreign keys. Index `store_id` and the fields used in filters. Inventory and order operations run in transactions. The frontend is not the source of truth.
 
 ## Store
 
@@ -786,13 +786,13 @@ Feature-based structure. One API client. RTL from the first screen, with no hard
 
 NestJS and TypeScript. PostgreSQL through Prisma. Redis is the cache. BullMQ, on the same Redis, is the job queue. Socket.IO is the real-time channel. Jest covers the API.
 
-Order confirmation, deposits, reservation, cancellation, adjustments, picking exceptions, partial shipment, and courier handover run inside database transactions on the server. Every operational table carries `store_id`. Row Level Security is a second defense and is added with the schema. Secrets live in environment variables. The service never ships them to the browser.
+Order confirmation, deposits, reservation, cancellation, adjustments, picking exceptions, partial shipment, and courier handover run inside database transactions on the server. Every operational table carries `store_id`. Row Level Security is a second defense. It is added in week 2 with the per-request store context, on top of the week-1 `store_id` columns, foreign keys, and indexes (decision E-02). Secrets live in environment variables. The service never ships them to the browser.
 
 Zod validates input on the API and in forms. The same phone schema is shared by both.
 
 ## Testing
 
-Vitest for frontend units and the shared schema. Jest for the API. Playwright for the flows in section 17. Database tests for scenarios 2–5 and 8–9 are written in week 1. Scenarios 2–5 pass when reservation exists in week 7. Scenarios 8 and 9 are expected to fail until the shipment functions exist in week 10, and they must pass then.
+Vitest for frontend units and the shared schema. Jest for the API. Playwright for the flows in section 17. Database tests for scenarios 2–5 and 8–9 are written in week 1 and marked pending, so CI stays green. Scenarios 2–5 must pass when reservation exists in week 7. Scenarios 8 and 9 must pass when the shipment functions exist in week 10 (decision E-06).
 
 ## Deployment
 
@@ -876,7 +876,7 @@ Capacity: 5 days × 3–4 hours, about 15–20 hours a week. Fourteen weeks is a
 
 | Week | Focus | Output |
 |---|---|---|
-| 1 | Data model, order status, line status, shipment status, order-number counter, and database tests for scenarios 2–5 and 8–9 as the contract | Schema foundation. Scenarios 8 and 9 fail until week 10 |
+| 1 | Data model, order status, line status, shipment status, order-number counter, and database tests for scenarios 2–5 and 8–9 as the contract | Schema foundation. Scenarios 2–5 pending until week 7, 8 and 9 until week 10 |
 | 2 | Auth, merchant signup, store creation, owner membership, permission checkboxes, RLS, subdomain, and the local dev path | Merchant creates a store |
 | 3 | Category, product, variant, color image, opening balance, and goods receipt | Product management |
 | 4 | Storefront, RTL and LTR, available quantity on display | Branded browsing |
@@ -891,7 +891,7 @@ Capacity: 5 days × 3–4 hours, about 15–20 hours a week. Fourteen weeks is a
 | 13 | Pilot on the real store | Live operation |
 | 14 | Stabilization | MVP v1.0 |
 
-Database tests for scenarios 2–5 and 8–9 are written in week 1 as the contract. Scenarios 2–5 pass when confirmation and reservation exist in week 7. Scenarios 8 and 9 are expected to fail until week 10, and they must pass then.
+Database tests for scenarios 2–5 and 8–9 are written in week 1 as the contract and marked pending with their due week. Scenarios 2–5 must pass when confirmation and reservation exist in week 7. Scenarios 8 and 9 must pass in week 10.
 
 If week 9 or 10 slips, postpone the banner, CSV import, and any report beyond the counters. Confirmation, reservation, hold, partial shipment, and the handover deduction stay in the release.
 
@@ -988,4 +988,24 @@ A visually finished screen is not a finished feature.
 5. First vertical slice: create a product with variants and stock, and show it on the storefront.
 6. Then cart and order creation, then confirmation, deposit, and reservation, then fulfillment, then partial shipment and tracking.
 
-Steps 1 and 2 are done. The repository, Docker services, CI, and Spec Kit are in place. Step 3 (week 1) is next.
+Steps 1, 2, and 3 are done. The repository, Docker services, CI, and Spec Kit are in place, and the week-1 schema, statuses, and scenario tests are frozen (`specs/001-data-model`). Step 4 (week 2) is next.
+
+---
+
+# 24. Engineering Decisions
+
+Appended under the constitution rule that a spec conflicting with this file needs a decision here. Each entry is settled. Reopening one needs a new entry that states why. Details and rejected alternatives are in `specs/001-data-model/research.md`.
+
+| # | Date | Topic | Decision |
+|---|---|---|---|
+| E-01 | 16 Dec 2026 | Week-1 schema scope | Every entity in section 14 is created in week 1, including those whose operations arrive later. Later weeks add behavior and additive columns, not reshaped tables |
+| E-02 | 16 Dec 2026 | RLS timing | RLS policies arrive in week 2 with the store context and the API's login role. Week 1 provides `store_id`, foreign keys, and indexes on every operational table |
+| E-03 | 16 Dec 2026 | Same-store links | Every link between store-scoped records is a composite foreign key `(store_id, x_id)`, so the database rejects a cross-store link on its own |
+| E-04 | 16 Dec 2026 | Rules Prisma cannot express | CHECK constraints, partial unique indexes, functions, triggers, the role, and grants live in hand-written SQL migrations beside the Prisma-generated one. Verified to cause no migration drift on Prisma 7.10 |
+| E-05 | 16 Dec 2026 | Append-only enforcement | Grants on a `NOLOGIN` role `orderflow_app`: no UPDATE or DELETE on stock movements, status history, contact attempts, or permission denials; no DELETE on orders, lines, shipments, or customers; no UPDATE of ids, `store_id`, store code, or order number. A reservation moves once, one way, from `Active` to `Released` or `Consumed`, enforced by a trigger, and each change writes a status-history row with subject `Reservation` (constitution 1.0.1). Week 2 adds the login user that belongs to this role |
+| E-06 | 16 Dec 2026 | Contract tests before their week | Scenario tests are written in full now and marked skipped with their due week. Their actions go through one test helper that throws until the operation exists. In the due week the helper is wired and the skip removed, with the expectations unchanged |
+| E-07 | 16 Dec 2026 | Order number | `allocate_order_number(store_id, at)` in SQL increments the locked counter row with an upsert, inside the order insert transaction. The month uses the store's `timezone` column, default `Africa/Cairo` |
+| E-08 | 16 Dec 2026 | Section 14 review | Additions: `orders.missing_fields`, `created_by`, `updated_at`; `order_status_history.field` so deposit, collection, and takeover changes share the table; shipment `customer_agreement_note` and `status_updated_by/at`; discrepancy `reported_at`, `resolved_at`. Unnamed value sets: store `Active`/`Disabled`, category `Active`/`Hidden`, picking `Picked`/`Short`, discrepancy `Open`/`Resolved` with resolution `Adjusted`/`ReturnedToOpen`/`PartialShipment`/`LineCancelled`. The custom-domain column is not added |
+| E-09 | 16 Dec 2026 | Shared status rules | Status value sets, the transition table, the staff badge, and the customer label live in `packages/shared`. Badge and label return keys; Arabic and English text stays in the frontend's `messages.ts`. A backend test keeps the Prisma enums equal to the shared lists |
+| E-10 | 16 Dec 2026 | Money | Money is `numeric(12,2)` in pounds. The database also checks `line_total = unit_price × quantity`, `total = subtotal + shipping_fee`, and `0 < deposit ≤ total` when a deposit is requested |
+| E-11 | 16 Dec 2026 | Database test runs | `pnpm test:db` recreates a separate `orderflow_test` database on every run and never touches the dev database. CI runs it after `pnpm test` |
