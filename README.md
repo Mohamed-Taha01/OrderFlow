@@ -37,3 +37,16 @@ pnpm test:e2e
 ```
 
 Leave `SENTRY_DSN` and `VITE_SENTRY_DSN` empty until a Sentry project exists. Phone numbers, addresses, and auth headers are removed before an event is sent.
+
+## Spec-Driven Development
+
+Features are built with [Spec Kit](https://github.com/github/spec-kit) v1.4.6. The engineering rules are in `.specify/memory/constitution.md`, and product behavior is in `plan.md`. In Claude Code, run the skills in this order for each feature:
+
+1. `/speckit-specify` describes the feature (what and why).
+2. `/speckit-clarify` resolves open questions. Optional.
+3. `/speckit-plan` writes the technical plan and checks it against the constitution.
+4. `/speckit-tasks` breaks the plan into tasks.
+5. `/speckit-analyze` checks spec, plan, and tasks for consistency. Optional.
+6. `/speckit-implement` carries out the tasks.
+
+Specs are written to `specs/NNN-feature-name/`.

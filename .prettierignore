@@ -4,3 +4,5 @@ pnpm-lock.yaml
 apps/backend/src/generated
 playwright-report
 test-results
+.specify
+.claude/skills
