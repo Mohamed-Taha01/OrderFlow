@@ -34,7 +34,7 @@ services:
     profiles: ["prod"]
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      dockerfile: apps/backend/Dockerfile
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -63,7 +63,7 @@ services:
     profiles: ["prod"]
     build:
       context: .
-      dockerfile: apps/web/Dockerfile
+      dockerfile: apps/frontend/Dockerfile
     ports:
       - "80:80"
     depends_on:
