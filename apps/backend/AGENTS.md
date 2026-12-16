@@ -79,7 +79,18 @@ orders/
 
 ### Database tests
 
-Scenario tests from plan.md §17 live in `test/db/`, named after the scenario (`scenario-04-last-unit-race.db-spec.ts`). They run against a real PostgreSQL, never mocks. The Jest config and script that run them are added with the first one in week 1. A scenario not built yet is marked pending (`it.todo` or `describe.skip` with the week) so CI stays green.
+Scenario tests from plan.md §17 live in `test/db/`, named after the scenario (`scenario-04-last-unit-race.db-spec.ts`). Constraint tests sit beside them, named after what they guard (`inventory-integrity.db-spec.ts`). They run against a real PostgreSQL, never mocks.
+
+- `pnpm test:db` runs them with `test/jest-db.json`. Its global setup drops and recreates `orderflow_test` (or `TEST_DATABASE_URL`) and runs `prisma migrate deploy`, so every run starts clean and the dev database is never touched.
+- Tests write with plain SQL through `pg` (`test/db/support/db.ts`, `factories.ts`), not the Prisma client, so the database itself is what is tested. `asApp(client)` switches to the `orderflow_app` role to check grants.
+- A scenario not built yet is a full `describe.skip('Scenario NN: … (due week W)')`. Its actions go through `test/db/support/operations.ts`, which throws until the week. In that week, wire the helper to the real operation and remove `.skip`. Do not change the expectations.
+
+### Migrations
+
+Prisma generates tables, enums, and foreign keys. CHECK constraints, partial unique indexes, functions, triggers, and grants go in hand-written migrations (`prisma migrate dev --create-only --name <name>`). Two rules:
+
+- A new table needs its `orderflow_app` grants in the same migration. UPDATE is granted as a column list without `id` and `store_id` (see `prisma/migrations/*_app_role`).
+- `pnpm --filter @orderflow/api db:drift` must report no difference.
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
 

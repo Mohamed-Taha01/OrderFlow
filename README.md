@@ -12,6 +12,7 @@ Node.js 24, pnpm 10, and Docker for PostgreSQL and Redis. NestJS 12 and Jest nee
 cp .env.example .env
 docker compose up -d
 pnpm install
+pnpm db:migrate
 pnpm dev
 ```
 
@@ -33,8 +34,11 @@ Nginx serves the storefront on port 80, proxies `/api` and Socket.IO, and trusts
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm test:db
 pnpm test:e2e
 ```
+
+`pnpm test:db` runs the database tests in `apps/backend/test/db` against a separate `orderflow_test` database. The suite drops and recreates that database on every run, so it never touches your dev data.
 
 Leave `SENTRY_DSN` and `VITE_SENTRY_DSN` empty until a Sentry project exists. Phone numbers, addresses, and auth headers are removed before an event is sent.
 
