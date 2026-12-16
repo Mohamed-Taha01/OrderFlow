@@ -1,5 +1,5 @@
 import './load-env';
-import './sentry/instrument';
+import './infrastructure/sentry/instrument';
 
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';

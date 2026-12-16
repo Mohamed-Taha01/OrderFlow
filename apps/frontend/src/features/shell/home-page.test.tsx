@@ -21,10 +21,7 @@ describe('HomePage', () => {
     queryClient.clear()
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-      }),
+      vi.fn().mockResolvedValue(new Response(null, { status: 503 })),
     )
   })
 

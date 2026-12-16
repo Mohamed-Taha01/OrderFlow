@@ -27,8 +27,62 @@ Nest's packages are ESM only. A CommonJS project loads them through `require(esm
 
 In this project, `src/main.ts` loads environment variables, initializes Sentry, and listens on `PORT` (3000 by default). `src/app.module.ts` is the root module. HTTP routes live under the `api` prefix. Unit tests sit beside the code as `*.spec.ts` and the e2e test is in `test/`; Jest runs them (`pnpm test`, `pnpm run test:e2e`).
 
+## Structure
+
+A modular monolith: one NestJS app, one module per business area.
+
+```
+src/
+  main.ts, app.module.ts, configure-app.ts, load-env.ts
+  infrastructure/   config, prisma, redis, queue, realtime, sentry, health: technical plumbing, no business rules
+  common/
+    tenant/         the current store and `withTenant`
+    auth/           guards: signed in, active member, has permission
+    errors/         one error response shape
+  modules/          one folder per business area, added with its feature
+  generated/        Prisma client output, never edited or committed
+test/
+  *.e2e-spec.ts     HTTP tests
+  db/               acceptance scenarios against a real PostgreSQL
+```
+
+Business modules arrive with their week in plan.md §18 (`auth`, `stores`, `catalog`, `inventory`, `orders`, `fulfillment`, `shipments`, `dashboard`). `common/` pieces arrive with the first feature that needs them (tenant and auth in week 2). Do not add an empty module or folder ahead of its feature.
+
+### Inside `modules/<name>/`
+
+```
+orders/
+  orders.module.ts
+  orders.admin.controller.ts    /api/admin/orders: signed-in active member with the permission
+  orders.public.controller.ts   /api/public/...: storefront, store resolved from the slug, no login
+  orders.service.ts             transactions and queries
+  order-status.ts               the transition table, as pure functions
+  orders.schemas.ts             Zod input schemas used only by the API
+  *.spec.ts                     unit tests beside the code
+```
+
+- A module has only the controllers it needs. Admin and public endpoints never share a controller, so a guard cannot be left off by mistake.
+- The service talks to Prisma directly. No repository layer, DDD layers, or CQRS: an extra layer needs a written reason in the plan's complexity table.
+- Status rules live in pure functions (`order-status.ts`) with fast unit tests. The service checks them, then runs the transaction.
+- A module reaches another module through its exported service, never through that module's tables.
+
+### Tenant isolation
+
+- Every query is scoped by the caller's `store_id`. The slug resolves the store but is never an authorization mechanism.
+- Operational writes and reads run through `withTenant(storeId, (tx) => ...)` in `common/tenant`. It opens a transaction and runs `SELECT set_config('app.store_id', $1, true)` so RLS policies see the store. The setting is transaction-local on purpose: Prisma pools connections, and a session-level setting would leak to the next request on that connection.
+- The app connects with a database role that does not own the tables, and operational tables use `FORCE ROW LEVEL SECURITY`, so RLS is never bypassed silently. Migrations run as the owner role.
+- Status changes run in one transaction and write a status-history row (see `.specify/memory/constitution.md`).
+
+### Shared contract
+
+`packages/shared` holds what the frontend and backend must agree on: status enums (`OrderStatus`, `LineStatus`, `ShipmentStatus`), Zod schemas for input both sides validate (phone, checkout, product forms), and response types. A schema only the API uses stays in the module's `*.schemas.ts`.
+
+### Database tests
+
+Scenario tests from plan.md §17 live in `test/db/`, named after the scenario (`scenario-04-last-unit-race.db-spec.ts`). They run against a real PostgreSQL, never mocks. The Jest config and script that run them are added with the first one in week 1. A scenario not built yet is marked pending (`it.todo` or `describe.skip` with the week) so CI stays green.
+
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
 
 ## Errors
 
-This API reports errors to Sentry when `SENTRY_DSN` is set. Do not add NestJS Observe. Phone numbers, addresses, authorization headers, and cookies are stripped in `src/sentry/instrument.ts` before an event is sent. Leave the DSN empty in local development.
+This API reports errors to Sentry when `SENTRY_DSN` is set. Do not add NestJS Observe. Phone numbers, addresses, authorization headers, and cookies are stripped in `src/infrastructure/sentry/instrument.ts` before an event is sent. Leave the DSN empty in local development.
