@@ -1,6 +1,6 @@
 # OrderFlow
 
-Monorepo for the storefront and the API.
+Monorepo for the storefront (`apps/frontend`) and the API (`apps/backend`). Shared code is in `packages/shared`.
 
 ## Requirements
 

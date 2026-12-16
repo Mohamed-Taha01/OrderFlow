@@ -1,6 +1,6 @@
 dist
 coverage
 pnpm-lock.yaml
-apps/api/src/generated
+apps/backend/src/generated
 playwright-report
 test-results

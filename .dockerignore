@@ -7,6 +7,6 @@
 !**/.env.example
 **/playwright-report
 **/test-results
-apps/api/src/generated
+apps/backend/src/generated
 **/*.md
-!apps/api/prisma/**
+!apps/backend/prisma/**
