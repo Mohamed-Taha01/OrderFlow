@@ -44,8 +44,11 @@ Rationale: concurrent confirmations on the last unit must not oversell (plan.md 
 
 ### IV. Append-Only Audit Trail
 
-- Stock movements, status history, contact attempts, reservation changes, and permission denials
-  are append-only. Ordinary database roles MUST NOT update or delete them.
+- Stock movements, status history, contact attempts, and permission denials are append-only.
+  Ordinary database roles MUST NOT update or delete them.
+- A reservation row MUST change at most once, one way, from `Active` to `Released` or
+  `Consumed`, and the database MUST enforce that. Its quantity and links never change, it is
+  never deleted, and every reservation change MUST write an append-only status-history row.
 - Orders, order numbers, and cancelled records are never deleted or reused.
 - Order lines store snapshots of name, SKU, size, color, and price.
 
@@ -124,4 +127,4 @@ appended decision in plan.md.
 - Every review checks tenant isolation, transaction boundaries, and the audit trail for the
   changed code.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-16
+**Version**: 1.0.1 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-16
