@@ -10,7 +10,7 @@
     "build": "pnpm --filter @orderflow/shared build && pnpm --filter @orderflow/api build && pnpm --filter @orderflow/web build",
     "lint": "pnpm --filter @orderflow/shared build && pnpm --filter @orderflow/api lint && pnpm --filter @orderflow/web lint",
     "typecheck": "pnpm --filter @orderflow/shared typecheck && pnpm --filter @orderflow/shared build && pnpm --filter @orderflow/api typecheck && pnpm --filter @orderflow/web typecheck",
-    "test": "pnpm --filter @orderflow/shared test && pnpm --filter @orderflow/shared build && pnpm --filter @orderflow/api db:generate && pnpm --filter @orderflow/api test && pnpm --filter @orderflow/web test",
+    "test": "pnpm --filter @orderflow/shared test && pnpm --filter @orderflow/shared build && pnpm --filter @orderflow/api test && pnpm --filter @orderflow/web test",
     "test:e2e": "playwright test",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",

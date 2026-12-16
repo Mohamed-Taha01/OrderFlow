@@ -8,7 +8,7 @@
 | Initial market | Egypt |
 | Later market | GCC |
 | Product type | Multi-tenant commerce and order-operations platform |
-| Delivery status | Planning — development has not started |
+| Delivery status | Week 0 foundation done (monorepo, Docker, CI, Sentry). Week 1 is next |
 | Initial delivery | Pilot for one store |
 | Capacity | One developer, 3–4 hours per day |
 | Requirements source | `OrderFlow_BRD_AR_v1` (25 November 2026) |
@@ -988,4 +988,4 @@ A visually finished screen is not a finished feature.
 5. First vertical slice: create a product with variants and stock, and show it on the storefront.
 6. Then cart and order creation, then confirmation, deposit, and reservation, then fulfillment, then partial shipment and tracking.
 
-Development has not started.
+Steps 1 and 2 are done. The repository, Docker services, CI, and Spec Kit are in place. Step 3 (week 1) is next.

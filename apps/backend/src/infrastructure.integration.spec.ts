@@ -1,13 +1,11 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Redis } from 'ioredis';
+import { PrismaClient } from './generated/prisma/client';
+
 const enabled = process.env.ORDERFLOW_INTEGRATION === '1';
 
 (enabled ? describe : describe.skip)('infrastructure', () => {
   it('answers PostgreSQL and Redis', async () => {
-    const [{ PrismaPg }, { PrismaClient }, { Redis }] = await Promise.all([
-      import('@prisma/adapter-pg'),
-      import('./generated/prisma/client.js'),
-      import('ioredis'),
-    ]);
-
     const prisma = new PrismaClient({
       adapter: new PrismaPg({
         connectionString: process.env.DATABASE_URL,
