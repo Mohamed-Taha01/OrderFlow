@@ -16,6 +16,10 @@ const MINUTE = 60_000;
  * - `public`: 300 a minute per client address on the storefront's reads
  *   (specs/004-storefront research.md R12): far above a person browsing,
  *   low enough to slow a scraper.
+ * - `checkout`: 30 storefront orders per 10 minutes per client address
+ *   (specs/005-storefront-checkout research.md R7). Wide on purpose: Egyptian
+ *   mobile carriers put many customers behind one address. The per-phone
+ *   limit is counted in the database, not here.
  *
  * In memory: the pilot runs one API instance. Every guard runs every named
  * limit, so each decorator skips the limits that are not its own.
@@ -33,6 +37,7 @@ export const throttlerOptions: ThrottlerModuleOptions = [
     },
   },
   { name: 'public', ttl: MINUTE, limit: 300 },
+  { name: 'checkout', ttl: 10 * MINUTE, limit: 30 },
 ];
 
 /**
@@ -42,11 +47,22 @@ export const throttlerOptions: ThrottlerModuleOptions = [
 export function Throttled({ byEmail = false }: { byEmail?: boolean } = {}) {
   return applyDecorators(
     UseGuards(ThrottlerGuard),
-    SkipThrottle({ public: true, ...(byEmail ? {} : { email: true }) }),
+    SkipThrottle({ public: true, checkout: true, ...(byEmail ? {} : { email: true }) }),
   );
 }
 
 /** Limits a storefront read: 300 a minute per client address, nothing else. */
 export function PublicThrottled() {
-  return applyDecorators(UseGuards(ThrottlerGuard), SkipThrottle({ ip: true, email: true }));
+  return applyDecorators(
+    UseGuards(ThrottlerGuard),
+    SkipThrottle({ ip: true, email: true, checkout: true }),
+  );
+}
+
+/** Limits sending a storefront order: 30 per 10 minutes per client address, nothing else. */
+export function CheckoutThrottled() {
+  return applyDecorators(
+    UseGuards(ThrottlerGuard),
+    SkipThrottle({ ip: true, email: true, public: true }),
+  );
 }

@@ -58,6 +58,9 @@ test('a product entered in the admin shows on the Arabic storefront with its sto
   const blackPhoto = await page.getByRole('img', { name: 'قميص كتان' }).first().getAttribute('src');
   await page.getByRole('button', { name: 'White' }).click();
   await expect(page.getByText('متوفر', { exact: true })).toBeVisible();
+  // An in-stock pair can go to the cart (week 5); the cart starts empty.
+  await expect(page.getByRole('button', { name: 'أضف إلى السلة' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'السلة، ٠ قطع' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'قميص كتان' }).first()).not.toHaveAttribute('src', blackPhoto ?? '');
 
   // English, left to right, kept for this store after a reload.

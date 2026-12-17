@@ -22,6 +22,8 @@ export interface Money {
 /** One for-sale variant, with its stock rows (data-model.md `inventory`). */
 export interface StorefrontVariantRow {
   id: string;
+  /** Selected only for the cart (specs/005-storefront-checkout): the order line's snapshot. */
+  sku?: string;
   size: string | null;
   color: string | null;
   priceOverride: Money | null;
@@ -245,4 +247,53 @@ export function toProduct(row: StorefrontRow, threshold: number): StorefrontProd
     images: orderedImages(row),
     soldOut: variants.every((variant) => available(variant) === 0),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Cart lines (specs/005-storefront-checkout research.md R1)
+// ---------------------------------------------------------------------------
+
+/**
+ * What a cart line and an order line need of one for-sale variant: the
+ * price and availability by the same rules as the product page, and the
+ * snapshot fields. Never sent to the browser as is: `available` stays in the
+ * API (research.md R4).
+ */
+export interface CartVariant {
+  variantId: string;
+  productId: string;
+  name: string;
+  sku: string;
+  size: string | null;
+  color: string | null;
+  imageUrl: string | null;
+  unitPrice: string;
+  available: number;
+  /** What the customer may see of `available` (specs/004-storefront FR-012). */
+  stock: StorefrontStock;
+}
+
+/** The variant's photo: its color's first, else the first general photo, else the product's first. */
+function variantPhoto(row: StorefrontRow, color: string | null): string | null {
+  const images = orderedImages(row);
+  const own = color ? images.find((image) => image.color && optionKey(image.color) === optionKey(color)) : undefined;
+  return (own ?? images.find((image) => !image.color) ?? images[0])?.url ?? null;
+}
+
+/** Each for-sale variant of the rows as a cart variant. */
+export function toCartVariants(rows: readonly StorefrontRow[], threshold: number): CartVariant[] {
+  return rows.flatMap((row) =>
+    row.variants.map((variant) => ({
+      variantId: variant.id,
+      productId: row.id,
+      name: row.name,
+      sku: variant.sku ?? '',
+      size: variant.size,
+      color: variant.color,
+      imageUrl: variantPhoto(row, variant.color),
+      unitPrice: variantPrice(row, variant),
+      available: available(variant),
+      stock: stockLabel(available(variant), threshold),
+    })),
+  );
 }

@@ -17,7 +17,7 @@ export function PhotoGallery({ images, color, name }: { images: StorefrontImage[
 
   if (shown.length === 0) {
     return (
-      <div className="flex aspect-[3/4] items-center justify-center rounded-2xl bg-muted text-muted-foreground/60 ring-1 ring-foreground/5">
+      <div className="flex aspect-[4/5] items-center justify-center rounded-3xl bg-muted text-muted-foreground/60 ring-1 ring-foreground/5">
         <ImageIcon className="size-12" strokeWidth={1.25} aria-label={t.noPhoto} />
       </div>
     )
@@ -29,7 +29,7 @@ export function PhotoGallery({ images, color, name }: { images: StorefrontImage[
   return (
     <div className="flex flex-col gap-3 md:flex-row-reverse md:items-start">
       <div
-        className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl bg-muted ring-1 ring-foreground/5 md:flex-1"
+        className="relative -mx-4 aspect-[4/5] w-[calc(100%+2rem)] overflow-hidden bg-muted sm:-mx-6 sm:w-[calc(100%+3rem)] md:mx-0 md:w-full md:flex-1 md:rounded-3xl md:ring-1 md:ring-foreground/5"
         onTouchStart={(event) => (touchStart.current = event.touches[0]?.clientX ?? null)}
         onTouchEnd={(event) => {
           const start = touchStart.current
@@ -52,7 +52,7 @@ export function PhotoGallery({ images, color, name }: { images: StorefrontImage[
         ) : null}
       </div>
       {shown.length > 1 ? (
-        <ul aria-label={t.photos} className="flex gap-2 overflow-x-auto md:max-h-[36rem] md:flex-col md:overflow-y-auto">
+        <ul aria-label={t.photos} className="flex gap-2 overflow-x-auto [scrollbar-width:none] md:max-h-[36rem] md:flex-col md:overflow-y-auto">
           {shown.map((image, i) => (
             <li key={image.id} className="shrink-0">
               <button

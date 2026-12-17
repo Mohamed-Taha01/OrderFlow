@@ -130,3 +130,15 @@
     @apply font-sans;
     }
 }
+
+/* A bar fixed at the bottom of the screen (lib/bottom-bar.ts): keep the page's end above it. */
+@media (width < 48rem) {
+  html.bottom-bar-md body {
+    padding-bottom: 6rem;
+  }
+}
+@media (width < 64rem) {
+  html.bottom-bar-lg body {
+    padding-bottom: 6rem;
+  }
+}

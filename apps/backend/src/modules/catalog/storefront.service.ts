@@ -13,14 +13,18 @@ import { storeNotFound } from '../stores/stores.errors';
 import { StoresService } from '../stores/stores.service';
 import { storefrontProductNotFound } from './catalog.errors';
 import {
+  type CartVariant,
   filterCards,
   listedCategories,
   pageOf,
   sortCards,
   type StorefrontRow,
   toCard,
+  toCartVariants,
   toProduct,
 } from './storefront-rules';
+
+export type { CartVariant } from './storefront-rules';
 
 /**
  * What a customer may see of a store, found by its address
@@ -65,6 +69,52 @@ export class StorefrontService {
     // Missing, archived, nothing for sale, or another store's: one answer (FR-023).
     if (!row) throw storefrontProductNotFound();
     return toProduct(row, threshold);
+  }
+
+  /**
+   * The for-sale variants among `variantIds`, read inside the caller's
+   * transaction (specs/005-storefront-checkout research.md R1): the orders
+   * module prices a cart and an order with the catalog's own rules, without
+   * reading the catalog's tables. An id that is not for sale here, or is
+   * another store's, is simply absent.
+   */
+  async cartVariants(
+    tx: Tx,
+    storeId: string,
+    variantIds: readonly string[],
+    threshold: number,
+  ): Promise<CartVariant[]> {
+    if (variantIds.length === 0) return [];
+    const rows = await tx.product.findMany({
+      where: {
+        storeId,
+        status: 'Published',
+        variants: { some: { id: { in: [...variantIds] }, status: 'Published' } },
+      },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        categoryId: true,
+        basePrice: true,
+        createdAt: true,
+        variants: {
+          where: { status: 'Published' },
+          select: {
+            id: true,
+            sku: true,
+            size: true,
+            color: true,
+            priceOverride: true,
+            createdAt: true,
+            inventory: { select: { physicalQuantity: true, reservedQuantity: true } },
+          },
+        },
+        images: { select: { id: true, url: true, color: true, sortOrder: true } },
+      },
+    });
+    const wanted = new Set(variantIds);
+    return toCartVariants(rows, threshold).filter((variant) => wanted.has(variant.variantId));
   }
 
   /** Resolves the active store, then reads inside its tenant transaction. */

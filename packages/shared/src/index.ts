@@ -11,3 +11,5 @@ export * from './store';
 export * from './catalog';
 export * from './inventory';
 export * from './storefront';
+export * from './governorates';
+export * from './checkout';

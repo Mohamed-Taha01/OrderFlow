@@ -1,11 +1,13 @@
 import type { StorefrontProduct, StorefrontVariant } from '@orderflow/shared'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useCartStore } from '@/stores/cart-store'
 import { renderPage } from '@/test/render'
 import { ProductPage } from './product-page'
 import { answerByPath } from './test-api'
 
+beforeEach(() => useCartStore.setState({ carts: {} }))
 afterEach(() => vi.unstubAllGlobals())
 
 const v = (id: string, size: string | null, color: string | null, extra: Partial<StorefrontVariant> = {}): StorefrontVariant => ({
@@ -52,8 +54,8 @@ describe('ProductPage', () => {
     expect(mainPhoto()).toHaveAttribute('src', '/general.jpg')
     expect(screen.getByTestId('price')).toHaveTextContent('يبدأ من')
     expect(screen.getByText('اختر المقاس واللون لمعرفة التوفر')).toBeInTheDocument()
-    // No cart before week 5.
-    expect(screen.queryByRole('button', { name: /السلة/ })).not.toBeInTheDocument()
+    // Nothing to add until a pair is chosen.
+    expect(screen.queryByRole('button', { name: 'أضف إلى السلة' })).not.toBeInTheDocument()
   })
 
   it('shows the black photos for black, and "only 2 left" for black M', async () => {
@@ -116,5 +118,46 @@ describe('ProductPage', () => {
     expect(screen.getByRole('heading', { name: 'قميص كتان' })).toBeInTheDocument()
     expect(screen.getByText('Size')).toBeInTheDocument()
     expect(document.documentElement).toHaveAttribute('dir', 'ltr')
+  })
+
+  describe('add to cart', () => {
+    const lines = () => useCartStore.getState().carts.runx?.lines ?? []
+
+    it('puts the chosen pair and quantity in the cart, with a link to it', async () => {
+      open(shirt, '/p/p1?color=%D8%A3%D8%A8%D9%8A%D8%B6&size=M')
+      await userEvent.click(await screen.findByRole('button', { name: 'زيادة الكمية' }))
+      await userEvent.click(screen.getByRole('button', { name: 'أضف إلى السلة' }))
+      expect(lines()).toEqual([{ variantId: 'wm', productId: 'p1', quantity: 2 }])
+      expect(screen.getByText('تمت الإضافة إلى السلة')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'عرض السلة' })).toHaveAttribute('href', '/cart')
+    })
+
+    it('merges a second add of the same pair', async () => {
+      open(shirt, '/p/p1?color=%D8%A3%D8%A8%D9%8A%D8%B6&size=M')
+      const add = await screen.findByRole('button', { name: 'أضف إلى السلة' })
+      await userEvent.click(add)
+      await userEvent.click(add)
+      expect(lines()).toEqual([{ variantId: 'wm', productId: 'p1', quantity: 2 }])
+    })
+
+    it('caps the quantity at the number shown for a low pair', async () => {
+      open(shirt, '/p/p1?color=%D8%A3%D8%B3%D9%88%D8%AF&size=M')
+      const more = await screen.findByRole('button', { name: 'زيادة الكمية' })
+      await userEvent.click(more)
+      expect(more).toBeDisabled()
+    })
+
+    it('offers no add for a sold-out pair', async () => {
+      open({
+        ...shirt,
+        sizes: [],
+        colors: [],
+        variants: [v('only', null, null, { stock: { state: 'sold_out' } })],
+        soldOut: true,
+      })
+      expect(await screen.findByText('غير متوفر')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'أضف إلى السلة' })).not.toBeInTheDocument()
+      expect(lines()).toEqual([])
+    })
   })
 })

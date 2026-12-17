@@ -1,5 +1,8 @@
 import { bootApp, newAgent, type TestApp, uniqueEmail } from './support/app';
 import { ownerWithStore } from './support/accounts';
+import { randomUUID } from 'node:crypto';
+import type { CartQuote } from '@orderflow/shared';
+import { checkoutBody, countRows, quoteBody } from './support/checkout';
 import { addImage, createCategory, createProduct } from './support/storefront';
 
 /**
@@ -168,5 +171,39 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
 
     // And B's own address still shows it.
     await newAgent(t).get(`/api/public/stores/${b.store.slug}/products/${productOfB.id}`).expect(200);
+  });
+
+  it("a checkout under store A's address naming store B's variant is refused like an unknown id, writing nothing (specs/005 FR-035)", async () => {
+    const a = await ownerWithStore(t);
+    const b = await ownerWithStore(t);
+    const ownA = await createProduct(t.db, a.storeId, { variants: [{ physical: 5 }] });
+    const ofB = await createProduct(t.db, b.storeId, { variants: [{ physical: 5 }] });
+    const lines = [
+      { variantId: ownA.variantIds[0], quantity: 1 },
+      { variantId: ofB.variantIds[0], quantity: 1 },
+    ];
+    const shown = (await newAgent(t).post(`/api/public/stores/${a.store.slug}/cart`).send(quoteBody(lines)).expect(200))
+      .body as CartQuote;
+    const unknown = (
+      await newAgent(t)
+        .post(`/api/public/stores/${a.store.slug}/cart`)
+        .send(quoteBody([lines[0], { variantId: randomUUID(), quantity: 1 }]))
+        .expect(200)
+    ).body as CartQuote;
+    const { variantId: _foreignId, ...foreignLine } = shown.lines[1];
+    const { variantId: _unknownId, ...unknownLine } = unknown.lines[1];
+    expect(foreignLine).toEqual(unknownLine);
+    expect(foreignLine.problem).toBe('unavailable');
+
+    const beforeA = await countRows(t.db, a.storeId);
+    const beforeB = await countRows(t.db, b.storeId);
+    const body = checkoutBody(shown, {
+      lines: lines.map((line) => ({ ...line, unitPrice: '250.00' })),
+    });
+    const refused = await newAgent(t).post(`/api/public/stores/${a.store.slug}/orders`).send(body).expect(409);
+    expect(refused.body.code).toBe('cart_changed');
+    expect(refused.body.reasons).toContain('unavailable');
+    expect(await countRows(t.db, a.storeId)).toEqual(beforeA);
+    expect(await countRows(t.db, b.storeId)).toEqual(beforeB);
   });
 });

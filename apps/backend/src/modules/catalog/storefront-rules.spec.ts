@@ -11,6 +11,7 @@ import {
   type StorefrontRow,
   type StorefrontVariantRow,
   toCard,
+  toCartVariants,
   toProduct,
   variantPrice,
 } from './storefront-rules';
@@ -225,6 +226,26 @@ describe('storefront rules', () => {
         { id: 'b1', url: 'b1', color: 'Black' },
         { id: 'w1', url: 'w1', color: 'White' },
       ]);
+    });
+  });
+
+  describe('cart variants (specs/005-storefront-checkout R1)', () => {
+    it('prices each variant, counts what is available, and picks its color photo', () => {
+      const product = row({
+        name: 'Shirt',
+        basePrice: money('450'),
+        variants: [
+          variant({ sku: 'SH-BLK-M', color: 'Black', stock: [5, 2] }),
+          variant({ sku: 'SH-WHT-S', color: 'White', priceOverride: money('480'), stock: [0, 0] }),
+        ],
+        images: [
+          { id: 'i1', url: '/general.jpg', color: null, sortOrder: 0 },
+          { id: 'i2', url: '/black.jpg', color: 'black', sortOrder: 1 },
+        ],
+      });
+      const [black, white] = toCartVariants([product], 3);
+      expect(black).toMatchObject({ name: 'Shirt', sku: 'SH-BLK-M', unitPrice: '450.00', available: 3, imageUrl: '/black.jpg', stock: { state: 'low', left: 3 } });
+      expect(white).toMatchObject({ unitPrice: '480.00', available: 0, imageUrl: '/general.jpg', stock: { state: 'sold_out' } });
     });
   });
 });
