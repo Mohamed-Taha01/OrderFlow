@@ -34,6 +34,19 @@ export class StoresService {
   }
 
   /**
+   * specs/004-storefront research.md R1: the active store a storefront
+   * address names, with what the catalog reads need. Reads `stores` only,
+   * whose read policy is open; the caller then opens `withTenant(id)`. The
+   * id never leaves the API.
+   */
+  async resolvePublic(slug: string): Promise<{ id: string; lowStockThreshold: number } | null> {
+    return this.prisma.store.findFirst({
+      where: { slug, status: 'Active' },
+      select: { id: true, lowStockThreshold: true },
+    });
+  }
+
+  /**
    * plan.md §13.1, FR-009: the store, its default warehouse (the week-1
    * stores_default_warehouse trigger), and the creator's active owner
    * membership with every permission (the owner trigger), all at once or
