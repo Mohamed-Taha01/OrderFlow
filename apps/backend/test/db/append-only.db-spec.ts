@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
   asApp,
@@ -89,8 +90,9 @@ async function world(client: PoolClient): Promise<World> {
       [store.id, userId],
     ),
     imageId: await id(
-      `INSERT INTO product_images (store_id, product_id, url) VALUES ($1, $2, 'https://img.test/1.jpg') RETURNING id`,
-      [store.id, variant.productId],
+      `INSERT INTO product_images (store_id, product_id, url, storage_key)
+       VALUES ($1, $2, 'https://img.test/1.jpg', $3) RETURNING id`,
+      [store.id, variant.productId, `stores/${store.id}/photos/${randomUUID()}.jpg`],
     ),
   };
 }

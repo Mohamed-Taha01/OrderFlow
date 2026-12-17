@@ -31,6 +31,18 @@ describe('api', () => {
     expect(init.headers).toMatchObject({ 'Content-Type': 'application/json' })
   })
 
+  it('uploads FormData as multipart, leaving the boundary to the browser', async () => {
+    const fetchMock = mockFetch(201, '{"id":"1"}')
+    const form = new FormData()
+    form.append('color', 'Black')
+
+    await api.upload('/admin/products/1/images', form)
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(form)
+    expect(init.headers).not.toHaveProperty('Content-Type')
+  })
+
   it('throws ApiError with the status and body', async () => {
     mockFetch(409, '{"code":"OUT_OF_STOCK"}')
 

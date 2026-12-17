@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import type { PermissionKey } from '@orderflow/shared';
 import type { TenantService } from '../tenant/tenant.service';
 import type { CurrentMember, MemberRequest } from './current-member';
+import { PermissionDenialService } from './permission-denial.service';
 import { PermissionGuard } from './permission.guard';
 import { REQUIRED_PERMISSION } from './require-permission.decorator';
 
@@ -23,7 +24,12 @@ function setup(member: CurrentMember | undefined, required: PermissionKey | unde
     getClass: () => class {},
     switchToHttp: () => ({ getRequest: () => request }),
   } as unknown as ExecutionContext;
-  return { guard: new PermissionGuard(reflector, tenant), context, create, withTenant };
+  return {
+    guard: new PermissionGuard(reflector, new PermissionDenialService(tenant)),
+    context,
+    create,
+    withTenant,
+  };
 }
 
 const employee: CurrentMember = {

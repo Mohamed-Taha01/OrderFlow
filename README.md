@@ -41,6 +41,21 @@ The `migrate` service runs first: `prisma migrate deploy` as the owner, then the
 
 Nginx serves the storefront on port 80, proxies `/api` and Socket.IO, and trusts Cloudflare's connecting IP. TLS terminates at Cloudflare.
 
+### Photos in production
+
+Product photos live in a public Cloudflare R2 bucket in production. In development nothing is needed: `STORAGE_DRIVER=local` keeps them in `apps/backend/var/uploads`, and the API serves them at `/api/files`.
+
+Before the pilot goes live, the owner does this once:
+
+1. In the Cloudflare dashboard, go to **R2 → Create bucket** and name it, for example `orderflow-photos`.
+2. In the bucket's **Settings → Custom Domains**, connect a public domain such as `photos.<your-domain>`. That address is `PHOTOS_PUBLIC_URL`.
+3. Under **R2 → Manage API tokens**, create a token with *Object Read & Write* on this bucket only. Keep the Access Key ID and the Secret Access Key.
+4. Copy the account's S3 endpoint, `https://<account-id>.r2.cloudflarestorage.com`. That is `S3_ENDPOINT`.
+5. Put `PHOTOS_PUBLIC_URL`, `S3_BUCKET`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY` in the production server's environment, never in git, then deploy. The API refuses to start without them.
+6. Check that it works: upload one photo in the admin, and open its address in a private window.
+
+Nginx needs no change: production photos come straight from R2, and `/api/files` answers only with `STORAGE_DRIVER=local`.
+
 ## Checks
 
 ```bash

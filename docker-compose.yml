@@ -61,6 +61,16 @@ services:
       MAIL_URL: ${MAIL_URL:-}
       MAIL_FROM: ${MAIL_FROM:-OrderFlow <no-reply@localhost>}
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # Product photos on Cloudflare R2 (README "Photos in production"). Not
+      # `:?`: compose reads this file for the dev services too. The API itself
+      # refuses to start with STORAGE_DRIVER=s3 and any of these empty.
+      STORAGE_DRIVER: s3
+      PHOTOS_PUBLIC_URL: ${PHOTOS_PUBLIC_URL:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: auto
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

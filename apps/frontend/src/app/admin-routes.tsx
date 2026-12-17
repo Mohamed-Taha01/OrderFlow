@@ -1,5 +1,5 @@
-import type { Me } from '@orderflow/shared'
-import { LayoutDashboardIcon, LockIcon, UsersIcon } from 'lucide-react'
+import type { Me, PermissionKey } from '@orderflow/shared'
+import { FolderTreeIcon, LayoutDashboardIcon, LockIcon, PackageCheckIcon, PackageIcon, UsersIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { PageError, PageLoading } from '@/components/page-state'
@@ -13,6 +13,12 @@ import { SignInPage } from '@/features/admin/auth/sign-in-page'
 import { VerifyEmailPage } from '@/features/admin/auth/verify-email-page'
 import { CreateStorePage } from '@/features/admin/stores/create-store-page'
 import { MembersPage } from '@/features/admin/members/members-page'
+import { CategoriesPage } from '@/features/admin/products/categories-page'
+import { productMessages } from '@/features/admin/products/messages'
+import { ProductDetailPage, type ProductPermissions } from '@/features/admin/products/product-detail-page'
+import { ProductFormPage } from '@/features/admin/products/product-form-page'
+import { ProductsPage } from '@/features/admin/products/products-page'
+import { ReceiptPage } from '@/features/admin/products/receipt-page'
 import { memberMessages } from '@/features/admin/members/messages'
 import { StoreHomePage } from '@/features/admin/stores/store-home-page'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -56,7 +62,15 @@ function MemberArea() {
     <Gate allowed={['/']}>
       {(me) => {
         const membership = me!.membership!
-        const nav: AdminNavItem[] = [{ to: '/', label: copy.home, icon: LayoutDashboardIcon }]
+        const nav: AdminNavItem[] = [
+          { to: '/', label: copy.home, icon: LayoutDashboardIcon },
+          { to: '/products', label: productMessages(locale).nav.products, icon: PackageIcon },
+          { to: '/categories', label: productMessages(locale).nav.categories, icon: FolderTreeIcon },
+        ]
+        const canReceive = membership.isOwner || membership.permissions.includes('inventory.receive')
+        if (canReceive) {
+          nav.push({ to: '/stock/receipts/new', label: productMessages(locale).nav.receipt, icon: PackageCheckIcon })
+        }
         // FR-016: the team page is the owner's alone; the API refuses anyone else anyway.
         if (membership.isOwner) {
           nav.push({ to: '/members', label: memberMessages(locale).title, icon: UsersIcon })
@@ -80,6 +94,40 @@ function Members() {
     )
   }
   return <MembersPage />
+}
+
+/** What the signed-in member may do in the catalog; the API checks every request anyway. */
+function useProductPermissions(): ProductPermissions {
+  const membership = useMe().data?.membership
+  const can = (key: PermissionKey) => Boolean(membership?.isOwner || membership?.permissions.includes(key))
+  return {
+    canManage: can('catalog.manage'),
+    canReceive: can('inventory.receive'),
+    canAdjust: can('inventory.adjust'),
+  }
+}
+
+function Products() {
+  return <ProductsPage canManage={useProductPermissions().canManage} />
+}
+
+function NewProduct() {
+  const permissions = useProductPermissions()
+  if (!permissions.canManage) return <Navigate to="/products" replace />
+  return <ProductFormPage canSetOpening={permissions.canReceive} />
+}
+
+function Product() {
+  return <ProductDetailPage permissions={useProductPermissions()} />
+}
+
+function Categories() {
+  return <CategoriesPage canManage={useProductPermissions().canManage} />
+}
+
+function NewReceipt() {
+  if (!useProductPermissions().canReceive) return <Navigate to="/products" replace />
+  return <ReceiptPage />
 }
 
 function StoreHome() {
@@ -121,6 +169,11 @@ export default function AdminRoutes() {
       <Route element={<MemberArea />}>
         <Route index element={<StoreHome />} />
         <Route path="members" element={<Members />} />
+        <Route path="products" element={<Products />} />
+        <Route path="products/new" element={<NewProduct />} />
+        <Route path="products/:id" element={<Product />} />
+        <Route path="stock/receipts/new" element={<NewReceipt />} />
+        <Route path="categories" element={<Categories />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

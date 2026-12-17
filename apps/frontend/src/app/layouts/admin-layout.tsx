@@ -40,7 +40,7 @@ export function AdminLayout({
       <NavLink
         key={to}
         to={to}
-        end
+        end={to === '/'}
         className={({ isActive }) =>
           cn(
             'flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors',

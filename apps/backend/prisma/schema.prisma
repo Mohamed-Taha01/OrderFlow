@@ -1,6 +1,7 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -370,12 +371,14 @@ model ProductVariant {
 }
 
 model ProductImage {
-  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  storeId   String  @map("store_id") @db.Uuid
-  productId String  @map("product_id") @db.Uuid
-  color     String?
-  url       String
-  sortOrder Int     @default(0) @map("sort_order")
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  storeId    String  @map("store_id") @db.Uuid
+  productId  String  @map("product_id") @db.Uuid
+  color      String?
+  url        String
+  /// Key on the photos disk, `stores/{store_id}/photos/{uuid}.{ext}` (specs/003-product-catalog/research.md R2).
+  storageKey String  @unique(map: "product_images_storage_key_uq") @map("storage_key")
+  sortOrder  Int     @default(0) @map("sort_order")
 
   store   Store   @relation(fields: [storeId], references: [id], onDelete: Restrict)
   product Product @relation(fields: [storeId, productId], references: [storeId, id], onDelete: Restrict)

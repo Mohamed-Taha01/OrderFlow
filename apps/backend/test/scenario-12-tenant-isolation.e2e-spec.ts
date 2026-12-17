@@ -72,4 +72,64 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
     const bList = await b.agent.get('/api/admin/members').expect(200);
     expect(bList.body).toHaveLength(2);
   });
+
+  it("every week-3 route given B's ids answers 404 to A's owner, and B's catalog is unchanged (FR-028, SC-006)", async () => {
+    const a = await ownerWithStore(t);
+    const b = await ownerWithStore(t);
+    const category = (await b.agent.post('/api/admin/categories').send({ name: 'B only' }).expect(201)).body;
+    const sku = `S12E-${Date.now().toString(36).toUpperCase()}`;
+    const product = (
+      await b.agent
+        .post('/api/admin/products')
+        .send({
+          name: 'B tee',
+          basePrice: '100',
+          categoryId: category.id,
+          variants: [{ sku, color: 'Black', openingQuantity: 7 }],
+        })
+        .expect(201)
+    ).body;
+    const variantId: string = product.variants[0].id;
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const image = (
+      await b.agent.post(`/api/admin/products/${product.id}/images`).attach('file', png, 'b.png').expect(201)
+    ).body;
+
+    const calls: [string, () => Promise<{ status: number }>][] = [
+      ['GET product', () => a.agent.get(`/api/admin/products/${product.id}`)],
+      ['PATCH product', () => a.agent.patch(`/api/admin/products/${product.id}`).send({ name: 'Mine' })],
+      ['DELETE product', () => a.agent.delete(`/api/admin/products/${product.id}`)],
+      ['POST variants', () => a.agent.post(`/api/admin/products/${product.id}/variants`).send({ variants: [{ sku: 'S12E-NEW' }] })],
+      ['PATCH variant', () => a.agent.patch(`/api/admin/variants/${variantId}`).send({ status: 'Archived' })],
+      ['DELETE variant', () => a.agent.delete(`/api/admin/variants/${variantId}`)],
+      ['GET stock', () => a.agent.get(`/api/admin/variants/${variantId}/stock`)],
+      ['POST opening', () => a.agent.post(`/api/admin/variants/${variantId}/opening`).send({ quantity: 1 })],
+      ['POST adjustment', () => a.agent.post(`/api/admin/variants/${variantId}/adjustments`).send({ quantity: -1, reason: 'Steal' })],
+      ['POST receipt', () => a.agent.post('/api/admin/stock/receipts').send({ lines: [{ variantId, quantity: 1 }] })],
+      ['POST image', () => a.agent.post(`/api/admin/products/${product.id}/images`).attach('file', png, 'a.png')],
+      ['PATCH image', () => a.agent.patch(`/api/admin/images/${image.id}`).send({ color: 'Black' })],
+      ['PUT image order', () => a.agent.put(`/api/admin/products/${product.id}/images/order`).send({ ids: [image.id] })],
+      ['DELETE image', () => a.agent.delete(`/api/admin/images/${image.id}`)],
+      ['PATCH category', () => a.agent.patch(`/api/admin/categories/${category.id}`).send({ status: 'Hidden' })],
+      ['DELETE category', () => a.agent.delete(`/api/admin/categories/${category.id}`)],
+      ['PUT category order', () => a.agent.put('/api/admin/categories/order').send({ ids: [category.id] })],
+      ['POST product in B category', () => a.agent.post('/api/admin/products').send({ name: 'X', basePrice: '1', categoryId: category.id, variants: [{ sku: 'S12E-X' }] })],
+    ];
+    for (const [name, call] of calls) {
+      expect([name, (await call()).status]).toEqual([name, 404]);
+    }
+
+    const after = (await b.agent.get(`/api/admin/products/${product.id}`).expect(200)).body;
+    expect(after).toMatchObject({ name: 'B tee', status: 'Published', categoryId: category.id });
+    expect(after.variants).toEqual([expect.objectContaining({ id: variantId, physical: 7, status: 'Published' })]);
+    expect(after.images).toEqual([expect.objectContaining({ id: image.id, color: null })]);
+    const stock = (await b.agent.get(`/api/admin/variants/${variantId}/stock`).expect(200)).body;
+    expect(stock.movements.total).toBe(1);
+    const categories = (await b.agent.get('/api/admin/categories').expect(200)).body;
+    expect(categories).toEqual([expect.objectContaining({ id: category.id, status: 'Active' })]);
+    expect(t.photos.keys().filter((key) => key.startsWith(`stores/${a.storeId}/`))).toEqual([]);
+  });
 });

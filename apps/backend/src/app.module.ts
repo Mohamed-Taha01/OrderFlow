@@ -10,7 +10,10 @@ import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { RealtimeModule } from './infrastructure/realtime/realtime.module';
 import { RedisModule } from './infrastructure/redis/redis.module';
+import { StorageModule } from './infrastructure/storage/storage.module';
 import { AuthModule, authenticationModule } from './modules/auth/auth.module';
+import { CatalogModule } from './modules/catalog/catalog.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
 import { StoresModule } from './modules/stores/stores.module';
 
 @Module({
@@ -32,8 +35,11 @@ import { StoresModule } from './modules/stores/stores.module';
     QueueModule,
     RealtimeModule,
     HealthModule,
+    StorageModule,
     AuthModule,
     StoresModule,
+    InventoryModule,
+    CatalogModule,
   ],
 })
 export class AppModule {}

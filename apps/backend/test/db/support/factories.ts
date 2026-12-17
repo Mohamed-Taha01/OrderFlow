@@ -99,17 +99,15 @@ export async function createVariantWithStock(
      VALUES ($1, $2, $3, 'M', 'Black') RETURNING id`,
     [store.id, product.id, sku],
   );
+  // The variant's inventory row comes from the product_variants_inventory_row
+  // trigger (week 3, research.md R4). Set-up writes the balance directly: the
+  // owner role may, and later scenarios need exact physical and reserved
+  // quantities without a ledger behind them.
   const inventory = await one<{ id: string }>(
     client,
-    `INSERT INTO inventory (store_id, variant_id, warehouse_id, physical_quantity, reserved_quantity)
-     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-    [
-      store.id,
-      variant.id,
-      store.warehouseId,
-      options.physical ?? 0,
-      options.reserved ?? 0,
-    ],
+    `UPDATE inventory SET physical_quantity = $3, reserved_quantity = $4
+      WHERE variant_id = $1 AND warehouse_id = $2 RETURNING id`,
+    [variant.id, store.warehouseId, options.physical ?? 0, options.reserved ?? 0],
   );
   return {
     productId: product.id,

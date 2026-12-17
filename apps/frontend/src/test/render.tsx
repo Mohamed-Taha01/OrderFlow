@@ -6,16 +6,27 @@ import { AppProviders } from '@/app/providers'
 import { queryClient } from '@/lib/query-client'
 import { useUiStore, type Locale } from '@/stores/ui-store'
 
-/** Renders one page at `path` with the app's providers, in `locale`. */
-export function renderPage(ui: ReactElement, { path = '/', locale = 'ar' as Locale } = {}) {
+/**
+ * Renders one page at `path` with the app's providers, in `locale`. `route`
+ * is the pattern it is mounted at, for a page that reads params (`/products/:id`).
+ */
+export function renderPage(
+  ui: ReactElement,
+  {
+    path = '/',
+    locale = 'ar' as Locale,
+    route,
+    state,
+  }: { path?: string; locale?: Locale; route?: string; state?: unknown } = {},
+) {
   localStorage.clear()
   queryClient.clear()
   useUiStore.setState({ locale })
   return render(
     <AppProviders>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[{ pathname: path.split('?')[0], search: path.includes('?') ? `?${path.split('?')[1]}` : '', state }]}>
         <Routes>
-          <Route path={path.split('?')[0]} element={ui} />
+          <Route path={route ?? path.split('?')[0]} element={ui} />
           <Route path="*" element={<p>navigated</p>} />
         </Routes>
       </MemoryRouter>

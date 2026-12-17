@@ -8,3 +8,5 @@ export * from './auth';
 export * from './permissions';
 export * from './members';
 export * from './store';
+export * from './catalog';
+export * from './inventory';
