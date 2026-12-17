@@ -56,8 +56,12 @@ test('the owner invites an employee who joins from the email, in Arabic and Engl
   await expect(page.getByText('Confirm orders, Record deposits', { exact: false })).toBeVisible();
 
   // US6: the store's address shows the store; an unknown one says so.
+  // The storefront opens in the store's own language, whatever the admin chose
+  // (specs/004 FR-020): Arabic, right to left, with no product yet.
   await page.goto(`/s/${merchant.slug}`);
-  await expect(page.getByRole('heading', { name: 'متجر الفريق' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'متجر الفريق' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.getByRole('heading', { name: 'المنتجات تظهر هنا قريبًا.' })).toBeVisible();
   await page.goto('/s/no-such-store');
   await expect(page.getByRole('heading', { name: 'Store not found' })).toBeVisible();
 });

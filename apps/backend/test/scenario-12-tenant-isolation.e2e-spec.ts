@@ -1,5 +1,6 @@
-import { bootApp, type TestApp, uniqueEmail } from './support/app';
+import { bootApp, newAgent, type TestApp, uniqueEmail } from './support/app';
 import { ownerWithStore } from './support/accounts';
+import { addImage, createCategory, createProduct } from './support/storefront';
 
 /**
  * plan.md §17 scenario 12, API half: an owner of store A cannot reach store
@@ -131,5 +132,41 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
     const categories = (await b.agent.get('/api/admin/categories').expect(200)).body;
     expect(categories).toEqual([expect.objectContaining({ id: category.id, status: 'Active' })]);
     expect(t.photos.keys().filter((key) => key.startsWith(`stores/${a.storeId}/`))).toEqual([]);
+  });
+
+  it("store A's address never shows store B's product, variant, category, or photo (specs/004 FR-023, FR-026)", async () => {
+    const a = await ownerWithStore(t);
+    const b = await ownerWithStore(t);
+    const categoryOfA = await createCategory(t.db, a.storeId);
+    await createProduct(t.db, a.storeId, { categoryId: categoryOfA });
+    const categoryOfB = await createCategory(t.db, b.storeId);
+    const productOfB = await createProduct(t.db, b.storeId, { categoryId: categoryOfB });
+    const photoOfB = await addImage(t.db, b.storeId, productOfB.id);
+    const base = `/api/public/stores/${a.store.slug}`;
+
+    // B's product, published and in stock, under A's address: the same 404 as a missing one.
+    const foreign = await newAgent(t).get(`${base}/products/${productOfB.id}`).expect(404);
+    const missing = await newAgent(t)
+      .get(`${base}/products/6f1c1d2e-8b0a-4c39-9a51-3f3b8f1d2c4e`)
+      .expect(404);
+    expect(foreign.body).toEqual(missing.body);
+    expect(foreign.body.code).toBe('product_not_found');
+
+    // B's category as a filter on A's grid: nothing, never B's products.
+    const filtered = await newAgent(t).get(`${base}/products?category=${categoryOfB}`).expect(200);
+    expect(filtered.body).toMatchObject({ items: [], total: 0 });
+
+    // Nothing of B anywhere in A's answers.
+    const answers = JSON.stringify([
+      (await newAgent(t).get(`${base}/products`).expect(200)).body,
+      (await newAgent(t).get(`${base}/categories`).expect(200)).body,
+      filtered.body,
+    ]);
+    for (const id of [productOfB.id, ...productOfB.variantIds, categoryOfB, photoOfB.id, b.storeId]) {
+      expect(answers).not.toContain(id);
+    }
+
+    // And B's own address still shows it.
+    await newAgent(t).get(`/api/public/stores/${b.store.slug}/products/${productOfB.id}`).expect(200);
   });
 });

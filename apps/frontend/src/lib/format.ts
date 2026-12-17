@@ -29,3 +29,8 @@ export function formatDateTime(iso: string, locale: Locale): string {
     timeZone: 'Africa/Cairo',
   }).format(new Date(iso))
 }
+
+/** The current year in Cairo, for a footer. */
+export function formatYear(locale: Locale, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat(TAGS[locale], { year: 'numeric', timeZone: 'Africa/Cairo' }).format(now)
+}

@@ -11,7 +11,7 @@ import { EmailVerificationHandler } from './email-verification.handler';
 import { EmailConfirmationMail } from './mail/email-confirmation.mail';
 import { PasswordResetMail } from './mail/password-reset.mail';
 import { PasswordResetHandler } from './password-reset.handler';
-import { throttlerOptions } from './throttled.decorator';
+import { throttlerOptions } from '../../common/throttle/throttled.decorator';
 import { PrismaAuthenticationStore } from './prisma-authentication.store';
 import { UserSessionProvider } from './user-session.provider';
 
