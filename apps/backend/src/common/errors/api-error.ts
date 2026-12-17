@@ -65,6 +65,37 @@ export function isUniqueViolation(error: unknown, constraint: string): boolean {
 }
 
 /**
+ * The database error under a Prisma error, as the pg driver adapter reports
+ * it: `meta.driverAdapterError.cause` (P2010 for raw queries, P2039 and
+ * others for model calls).
+ */
+function driverCause(error: unknown): { originalCode?: unknown; originalMessage?: unknown } | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const meta = (error as { meta?: { driverAdapterError?: { cause?: unknown } } }).meta;
+  const cause = meta?.driverAdapterError?.cause;
+  return typeof cause === 'object' && cause !== null ? cause : null;
+}
+
+/**
+ * Whether `error` is a CHECK violation (SQLSTATE 23514) on the named
+ * constraint, raised by the table or by a trigger it fired, such as
+ * `inventory_physical_gte_reserved_check` under a stock movement.
+ */
+export function isCheckViolation(error: unknown, constraint: string): boolean {
+  const cause = driverCause(error);
+  if (!cause || cause.originalCode !== '23514') return false;
+  const message = typeof cause.originalMessage === 'string' ? cause.originalMessage : '';
+  return message.includes(`"${constraint}"`);
+}
+
+/** Whether `error` is a foreign key refusal (P2003, SQLSTATE 23503): a RESTRICT link still points here. */
+export function isForeignKeyViolation(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  if ((error as { code?: unknown }).code === 'P2003') return true;
+  return driverCause(error)?.originalCode === '23503';
+}
+
+/**
  * Turns a unique violation on one of `map`'s constraints into 409 with the
  * matching field marked `taken` (FR-011). Returns null for anything else,
  * so the caller rethrows it.

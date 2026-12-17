@@ -14,3 +14,4 @@ process.env.MAIL_URL = '';
 process.env.MAIL_FROM ??= 'OrderFlow <no-reply@localhost>';
 process.env.PORT ??= '3000';
 process.env.SENTRY_DSN = '';
+process.env.STORAGE_DRIVER = 'local';

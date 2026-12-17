@@ -44,9 +44,13 @@ async function request<T>(
       Accept: 'application/json',
       // Mails the request sends (confirmation, reset, invitation) use the screen's language.
       'Accept-Language': useUiStore.getState().locale,
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      // A FormData body sets its own multipart Content-Type, with the boundary.
+      ...(body === undefined || body instanceof FormData
+        ? {}
+        : { 'Content-Type': 'application/json' }),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body:
+      body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     signal,
   })
 
@@ -65,4 +69,6 @@ export const api = {
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
   delete: <T>(path: string) => request<T>('DELETE', path),
+  /** `multipart/form-data`, for file uploads (product photos). */
+  upload: <T>(path: string, form: FormData) => request<T>('POST', path, form),
 }

@@ -1,5 +1,6 @@
 import type { INestApplication, Type } from '@nestjs/common';
 import type { InMemoryMailTransport } from '@nestjs/mail';
+import type { InMemoryDisk } from '@nestjs/storage';
 import { Test } from '@nestjs/testing';
 import { Pool } from 'pg';
 import request from 'supertest';
@@ -9,10 +10,13 @@ import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/configure-app';
 import { E2E_TEST_DATABASE, testDatabaseUrl } from '../db/support/url';
 import { withInMemoryMail } from './mail';
+import { withInMemoryStorage } from './storage';
 
 export interface TestApp {
   app: INestApplication<App>;
   mail: InMemoryMailTransport;
+  /** The photos disk, in memory. */
+  photos: InMemoryDisk;
   /** The e2e database as the owner, for arranging and inspecting rows. */
   db: Pool;
   close(): Promise<void>;
@@ -20,14 +24,16 @@ export interface TestApp {
 
 /**
  * The whole app as production runs it (all guards, the real database as
- * orderflow_api), with mail kept in memory.
+ * orderflow_api), with mail and photo files kept in memory.
  */
 export async function bootApp(
   { extraModules = [] }: { extraModules?: Type[] } = {},
 ): Promise<TestApp> {
-  const { builder, mail } = withInMemoryMail(
+  const withMail = withInMemoryMail(
     Test.createTestingModule({ imports: [AppModule, ...extraModules] }),
   );
+  const { builder, photos } = withInMemoryStorage(withMail.builder);
+  const { mail } = withMail;
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<INestApplication<App>>();
   configureApp(app);
@@ -36,6 +42,7 @@ export async function bootApp(
   return {
     app,
     mail,
+    photos,
     db,
     async close() {
       await app.close();

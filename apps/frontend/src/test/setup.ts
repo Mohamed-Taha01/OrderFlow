@@ -11,3 +11,8 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 }
+
+// Photo previews only need a string; the environment's own object URLs
+// do not accept jsdom's File.
+URL.createObjectURL = () => `blob:test/${Math.random().toString(36).slice(2)}`
+URL.revokeObjectURL = () => {}

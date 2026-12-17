@@ -10,3 +10,4 @@
 apps/backend/src/generated
 **/*.md
 !apps/backend/prisma/**
+apps/backend/var

@@ -1,6 +1,8 @@
 import { HttpStatus } from '@nestjs/common';
 import {
   ApiError,
+  isCheckViolation,
+  isForeignKeyViolation,
   isUniqueViolation,
   uniqueViolationToFields,
   validationError,
@@ -59,5 +61,47 @@ describe('unique violations', () => {
 
   it('returns null for anything else, so the caller rethrows', () => {
     expect(uniqueViolationToFields(new Error('x'), { stores_slug_key: 'slug' })).toBeNull();
+  });
+});
+
+/** Shapes the pg driver adapter produces (probed against PostgreSQL 17, week 3). */
+const checkError = (code: string) => ({
+  code,
+  meta: {
+    driverAdapterError: {
+      cause: {
+        originalCode: '23514',
+        originalMessage:
+          'new row for relation "inventory" violates check constraint "inventory_physical_gte_reserved_check"',
+      },
+    },
+  },
+});
+
+describe('check violations', () => {
+  it('recognises the named constraint, from a model call or a raw query', () => {
+    expect(isCheckViolation(checkError('P2039'), 'inventory_physical_gte_reserved_check')).toBe(true);
+    expect(isCheckViolation(checkError('P2010'), 'inventory_physical_gte_reserved_check')).toBe(true);
+  });
+
+  it('does not match another constraint, a prefix of the name, or another error', () => {
+    expect(isCheckViolation(checkError('P2039'), 'inventory_reserved_nonneg_check')).toBe(false);
+    expect(isCheckViolation(checkError('P2039'), 'inventory_physical')).toBe(false);
+    expect(isCheckViolation(new Error('boom'), 'inventory_physical_gte_reserved_check')).toBe(false);
+    expect(isCheckViolation(null, 'x')).toBe(false);
+  });
+});
+
+describe('foreign key violations', () => {
+  it('recognises P2003 and SQLSTATE 23503', () => {
+    expect(isForeignKeyViolation({ code: 'P2003' })).toBe(true);
+    expect(
+      isForeignKeyViolation({ code: 'P2010', meta: { driverAdapterError: { cause: { originalCode: '23503' } } } }),
+    ).toBe(true);
+  });
+
+  it('ignores anything else', () => {
+    expect(isForeignKeyViolation(checkError('P2039'))).toBe(false);
+    expect(isForeignKeyViolation(undefined)).toBe(false);
   });
 });
