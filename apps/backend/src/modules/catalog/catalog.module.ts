@@ -24,6 +24,6 @@ import { StorefrontService } from './storefront.service';
     StorefrontPublicController,
   ],
   providers: [CategoriesService, ProductsService, ProductImagesService, StorefrontService],
-  exports: [ProductsService],
+  exports: [ProductsService, StorefrontService],
 })
 export class CatalogModule {}

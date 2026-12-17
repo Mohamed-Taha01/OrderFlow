@@ -47,3 +47,12 @@ export function storefrontAddress(slug: string): string {
   const domain = import.meta.env.VITE_PLATFORM_DOMAIN || 'localhost'
   return domain === 'localhost' ? `${window.location.host}/s/${slug}` : `${slug}.${domain}`
 }
+
+/**
+ * A page under the storefront's base path: `storePath('/', 'cart')` is
+ * `/cart`, `storePath('/s/runx', 'cart')` is `/s/runx/cart`. Shared by the
+ * layout, the catalog, and the checkout, which may not import each other.
+ */
+export function storePath(home: string, page: string): string {
+  return `${home === '/' ? '' : home.replace(/\/$/, '')}/${page}`
+}

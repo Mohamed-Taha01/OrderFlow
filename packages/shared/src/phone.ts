@@ -3,11 +3,21 @@ import { z } from 'zod';
 const EGYPTIAN_MOBILE = /^\+20(10|11|12|15)\d{8}$/;
 
 /**
+ * Arabic phone keyboards type Arabic-Indic (٠–٩) or Eastern Arabic-Indic
+ * (۰–۹) digits by default (specs/005-storefront-checkout research.md R10).
+ */
+function toAsciiDigits(input: string): string {
+  return input
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+/**
  * Pilot phone rule from the execution plan, section 11.1.
  * Accepts the forms staff and customers actually type, and returns E.164.
  */
 export function normalizeEgyptianPhone(input: string): string | null {
-  const compact = input.trim().replace(/[\s-]/g, '');
+  const compact = toAsciiDigits(input).trim().replace(/[\s-]/g, '');
   let candidate = compact;
 
   if (candidate.startsWith('00')) {

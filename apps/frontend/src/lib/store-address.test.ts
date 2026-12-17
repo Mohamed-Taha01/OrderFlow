@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveAddress } from './store-address'
+import { resolveAddress, storePath } from './store-address'
 
 const at = (href: string) => new URL(href)
 
@@ -62,5 +62,13 @@ describe('resolveAddress', () => {
         'admin',
       )
     })
+  })
+})
+
+describe('storePath', () => {
+  it('puts a page under the storefront base path', () => {
+    expect(storePath('/', 'cart')).toBe('/cart')
+    expect(storePath('/s/runx', 'cart')).toBe('/s/runx/cart')
+    expect(storePath('/s/runx/', 'order-placed')).toBe('/s/runx/order-placed')
   })
 })

@@ -37,13 +37,17 @@ export class StoresService {
    * specs/004-storefront research.md R1: the active store a storefront
    * address names, with what the catalog reads need. Reads `stores` only,
    * whose read policy is open; the caller then opens `withTenant(id)`. The
-   * id never leaves the API.
+   * id never leaves the API. `shippingFee` is the store's flat fee, two
+   * decimals (specs/005-storefront-checkout data-model.md `orders.shipping_fee`).
    */
-  async resolvePublic(slug: string): Promise<{ id: string; lowStockThreshold: number } | null> {
-    return this.prisma.store.findFirst({
+  async resolvePublic(
+    slug: string,
+  ): Promise<{ id: string; lowStockThreshold: number; shippingFee: string } | null> {
+    const store = await this.prisma.store.findFirst({
       where: { slug, status: 'Active' },
-      select: { id: true, lowStockThreshold: true },
+      select: { id: true, lowStockThreshold: true, shippingFee: true },
     });
+    return store ? { ...store, shippingFee: store.shippingFee.toFixed(2) } : null;
   }
 
   /**

@@ -1,12 +1,16 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PageNotFound } from '@/features/storefront/catalog/components/status-views'
+import { useCartStore } from '@/stores/cart-store'
 import { renderPage } from '@/test/render'
 import { useUiStore } from '@/stores/ui-store'
 import { StorefrontLayout } from './storefront-layout'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  useCartStore.setState({ carts: {} })
+})
 
 function store(status: number, body: unknown) {
   vi.stubGlobal(
@@ -27,8 +31,11 @@ describe('StorefrontLayout', () => {
         <p>page</p>
       </StorefrontLayout>,
     )
-    expect(await screen.findByText('رن إكس')).toBeInTheDocument()
-    expect(screen.getByText('ر')).toBeInTheDocument()
+    const header = await screen.findByRole('banner')
+    expect(within(header).getByText('رن إكس')).toBeInTheDocument()
+    expect(within(header).getByText('ر')).toBeInTheDocument()
+    // The footer names the store too, with the rights line.
+    expect(within(screen.getByRole('contentinfo')).getByText('رن إكس')).toBeInTheDocument()
     const root = container.querySelector('[style]') as HTMLElement
     expect(root.style.getPropertyValue('--primary')).toBe('#fde68a')
     expect(root.style.getPropertyValue('--primary-foreground')).toBe('#000000')
@@ -59,6 +66,35 @@ describe('StorefrontLayout', () => {
     expect(useUiStore.getState().storefrontLocale).toEqual({ runx: 'ar' })
     // The admin's own language is untouched.
     expect(useUiStore.getState().adminLocale).toBe('ar')
+  })
+
+  it("links to this store's cart with the number of pieces in it", async () => {
+    store(200, runx)
+    useCartStore.setState({
+      carts: {
+        runx: { lines: [{ variantId: 'a', productId: 'p', quantity: 2 }, { variantId: 'b', productId: 'p', quantity: 1 }] },
+        other: { lines: [{ variantId: 'c', productId: 'q', quantity: 5 }] },
+      },
+    })
+    renderPage(
+      <StorefrontLayout slug="runx" home="/s/runx">
+        <p>page</p>
+      </StorefrontLayout>,
+    )
+    const cart = await screen.findByRole('link', { name: 'السلة، ٣ قطع' })
+    expect(cart).toHaveAttribute('href', '/s/runx/cart')
+    expect(screen.getByTestId('cart-count')).toHaveTextContent('٣')
+  })
+
+  it('shows no count on an empty cart', async () => {
+    store(200, runx)
+    renderPage(
+      <StorefrontLayout slug="runx" home="/">
+        <p>page</p>
+      </StorefrontLayout>,
+    )
+    expect(await screen.findByRole('link', { name: 'السلة، ٠ قطع' })).toHaveAttribute('href', '/cart')
+    expect(screen.queryByTestId('cart-count')).not.toBeInTheDocument()
   })
 
   it('shows "page not found" for a path the storefront does not have', () => {

@@ -1,7 +1,6 @@
 import { Controller, Get, Header, HttpStatus, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import {
   type Page,
-  slugSchema,
   type StorefrontCategory,
   type StorefrontProduct,
   type StorefrontProductCard,
@@ -10,16 +9,9 @@ import {
 } from '@orderflow/shared';
 import { PublicRoute } from '../../common/auth/no-store-required.decorator';
 import { PublicThrottled } from '../../common/throttle/throttled.decorator';
-import { storeNotFound } from '../stores/stores.errors';
+import { storeSlug } from '../stores/store-slug';
 import { storefrontProductNotFound } from './catalog.errors';
 import { StorefrontService } from './storefront.service';
-
-/** A malformed slug is just an unknown store: 404, like any other. */
-function storeSlug(raw: string): string {
-  const slug = slugSchema.safeParse(raw.toLowerCase());
-  if (!slug.success) throw storeNotFound();
-  return slug.data;
-}
 
 /** An id that is not a uuid is just an unknown product (FR-023). */
 const ProductId = () =>

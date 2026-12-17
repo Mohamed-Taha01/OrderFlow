@@ -17,9 +17,9 @@ export function ProductCard({ product }: { product: StorefrontProductCard }) {
   return (
     <Link
       to={`p/${product.id}`}
-      className="group flex w-full flex-col gap-3 rounded-2xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:outline-none"
+      className="group flex w-full flex-col gap-3 rounded-2xl border bg-card p-2 shadow-xs transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:outline-none"
     >
-      <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-muted ring-1 ring-foreground/5">
+      <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-muted">
         {product.imageUrl ? (
           <img
             src={product.imageUrl}
@@ -36,12 +36,12 @@ export function ProductCard({ product }: { product: StorefrontProductCard }) {
           </div>
         )}
         {product.soldOut ? (
-          <span className="absolute top-3 start-3 rounded-full bg-foreground/85 px-2.5 py-1 text-xs font-medium text-background backdrop-blur-sm">
+          <span className="absolute top-2.5 start-2.5 rounded-full bg-foreground/85 px-2.5 py-1 text-xs font-medium text-background backdrop-blur-sm">
             {t.soldOut}
           </span>
         ) : null}
       </div>
-      <div className="grid gap-1 px-0.5">
+      <div className="grid flex-1 content-between gap-1.5 px-1.5 pb-1.5">
         <h3 className="line-clamp-2 text-sm leading-snug font-medium break-words text-foreground/90 group-hover:text-foreground sm:text-base">
           {product.name}
         </h3>

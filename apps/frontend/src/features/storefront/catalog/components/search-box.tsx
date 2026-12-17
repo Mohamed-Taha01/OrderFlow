@@ -28,12 +28,13 @@ export function SearchBox({ value, onSearch }: { value?: string; onSearch: (q: s
         />
         <Input
           type="search"
+          enterKeyHint="search"
           aria-label={t.searchLabel}
           placeholder={t.searchPlaceholder}
           maxLength={STOREFRONT_SEARCH_MAX}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          className="h-10 rounded-full bg-muted/50 ps-10 pe-10 [&::-webkit-search-cancel-button]:hidden"
+          className="h-11 rounded-full bg-muted/50 ps-10 pe-10 sm:h-10 [&::-webkit-search-cancel-button]:hidden"
         />
         {value ? (
           <Button
@@ -48,7 +49,8 @@ export function SearchBox({ value, onSearch }: { value?: string; onSearch: (q: s
           </Button>
         ) : null}
       </div>
-      <Button type="submit" className="h-10 rounded-full px-5">
+      {/* On a phone the keyboard's search key submits; the field takes the whole width. */}
+      <Button type="submit" className="h-10 rounded-full px-5 max-sm:hidden">
         {t.search}
       </Button>
     </form>

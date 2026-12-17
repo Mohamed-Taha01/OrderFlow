@@ -495,6 +495,8 @@ model Order {
   createdById            String?             @map("created_by") @db.Uuid
   createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// The browser's key for one checkout: a repeat returns the first order (specs/005-storefront-checkout research.md R6).
+  checkoutKey            String?             @map("checkout_key") @db.Uuid
 
   store                Store     @relation(fields: [storeId], references: [id], onDelete: Restrict)
   customer             Customer? @relation(fields: [storeId, customerId], references: [storeId, id], onDelete: Restrict)
@@ -510,6 +512,7 @@ model Order {
 
   @@unique([storeId, id])
   @@unique([storeId, orderNumber])
+  @@unique([storeId, checkoutKey])
   @@index([storeId, orderStatus, createdAt])
   @@index([storeId, customerId])
   @@map("orders")

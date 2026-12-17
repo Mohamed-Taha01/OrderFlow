@@ -13,6 +13,7 @@ import { RedisModule } from './infrastructure/redis/redis.module';
 import { StorageModule } from './infrastructure/storage/storage.module';
 import { AuthModule, authenticationModule } from './modules/auth/auth.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
+import { OrdersModule } from './modules/orders/orders.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { StoresModule } from './modules/stores/stores.module';
 
@@ -40,6 +41,7 @@ import { StoresModule } from './modules/stores/stores.module';
     StoresModule,
     InventoryModule,
     CatalogModule,
+    OrdersModule,
   ],
 })
 export class AppModule {}

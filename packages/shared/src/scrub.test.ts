@@ -21,6 +21,28 @@ describe('scrubPii', () => {
       status: 'Ready',
     });
   });
+
+  it('keeps no personal value of a checkout body (specs/005-storefront-checkout R12)', () => {
+    const body = {
+      checkoutKey: '7c1e4d2a-0000-4000-8000-000000000000',
+      lines: [{ variantId: '7c1e4d2a-0000-4000-8000-000000000001', quantity: 2, unitPrice: '450.00' }],
+      shippingFee: '50.00',
+      customer: {
+        fullName: 'منى أحمد',
+        phone: '01012345678',
+        governorate: 'Cairo',
+        area: 'مدينة نصر',
+        street: '١٢ شارع مكرم عبيد',
+        landmark: 'بجوار البنك',
+      },
+      notes: 'اتصل على 01112345678 بعد الخامسة',
+    };
+    const text = JSON.stringify(scrubPii(body));
+    for (const secret of ['منى', '01012345678', 'Cairo', 'مدينة نصر', 'مكرم', 'البنك', 'الخامسة', '01112345678']) {
+      expect(text).not.toContain(secret);
+    }
+    expect(text).toContain('450.00');
+  });
 });
 
 describe('scrubSentryEvent', () => {
