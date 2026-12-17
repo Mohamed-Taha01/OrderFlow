@@ -17,7 +17,7 @@ import {
 import { NoStoreRequired, PublicRoute } from '../../common/auth/no-store-required.decorator';
 import type { AuthUser } from './auth-user';
 import { AuthService } from './auth.service';
-import { Throttled } from './throttled.decorator';
+import { Throttled } from '../../common/throttle/throttled.decorator';
 
 /** `/api/auth/*`: accounts and sessions, before and outside any store (contracts/http-api.md § Auth). */
 @Controller('auth')

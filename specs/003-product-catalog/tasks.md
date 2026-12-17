@@ -501,7 +501,7 @@ movements are in the history.
   6. Check that it works: upload one photo in the admin, and open its `url` in a private window.
 
   infra/nginx/nginx.conf needs no change: production photos come from R2, and the `/api/files` route exists only with `STORAGE_DRIVER=local`.
-- [ ] T078 Update the plan.md header "Delivery status" line to name weeks 0–3 as done and week 4 as next, and §23's progress sentence, once T079 passes
+- [x] T078 Update the plan.md header "Delivery status" line to name weeks 0–3 as done and week 4 as next, and §23's progress sentence, once T079 passes
 - [ ] T079 Run quickstart.md end to end:
   - `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @orderflow/api test:db`, `pnpm --filter @orderflow/api test:e2e`, `pnpm test:e2e`, and `db:drift`.
   - The manual walk-through in Arabic and English.
@@ -519,9 +519,11 @@ Recorded during `/speckit-implement` (2026-12-17).
 (shared 238, API 69 with 1 skipped, web 53), `test:db` (207 passed, 7 skipped in the six
 future-week scenario suites), the API `test:e2e` (86), Playwright `pnpm test:e2e` (5), and
 `db:drift` ("No difference detected"). Still open: the manual walk-through in Arabic and English,
-and the hand timing of SC-001 and SC-002. T079 and T078 stay unchecked until the owner does them.
+and the hand timing of SC-001 and SC-002. T079 stays unchecked until the owner does them.
 
 **Deviations from the task text:**
+
+- T078: done on 2026-12-17 before T079's manual walk-through, at the owner's request, so week 4 can start. plan.md §23 says the walk-through and the SC-001/SC-002 timings are still open.
 
 - T008: the helper is named `isForeignKeyViolation`, not `isForeignKeyRestrict`.
 - T033: the service method is `PermissionDenialService.require(member, key)`, not

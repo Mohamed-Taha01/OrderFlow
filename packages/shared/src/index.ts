@@ -10,3 +10,4 @@ export * from './members';
 export * from './store';
 export * from './catalog';
 export * from './inventory';
+export * from './storefront';

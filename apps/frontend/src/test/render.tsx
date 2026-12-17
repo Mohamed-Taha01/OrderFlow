@@ -21,7 +21,7 @@ export function renderPage(
 ) {
   localStorage.clear()
   queryClient.clear()
-  useUiStore.setState({ locale })
+  useUiStore.setState({ locale, adminLocale: locale, storefrontLocale: {} })
   return render(
     <AppProviders>
       <MemoryRouter initialEntries={[{ pathname: path.split('?')[0], search: path.includes('?') ? `?${path.split('?')[1]}` : '', state }]}>

@@ -1,10 +1,8 @@
-import { Controller, Get, HttpStatus, Param } from '@nestjs/common';
+import { Controller, Get, Param } from '@nestjs/common';
 import { type PublicStore, slugSchema } from '@orderflow/shared';
 import { PublicRoute } from '../../common/auth/no-store-required.decorator';
-import { ApiError } from '../../common/errors/api-error';
+import { storeNotFound as notFound } from './stores.errors';
 import { StoresService } from './stores.service';
-
-const notFound = () => new ApiError(HttpStatus.NOT_FOUND, 'store_not_found', 'No such store.');
 
 /**
  * `/api/public/stores`: the storefront finds its store from the address

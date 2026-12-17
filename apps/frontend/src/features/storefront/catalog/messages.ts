@@ -1,0 +1,106 @@
+import type { Locale } from '@/stores/ui-store'
+
+/** The storefront catalog's text (specs/004-storefront). Arabic first; product text is never translated. */
+const copy = {
+  ar: {
+    allProducts: 'كل المنتجات',
+    categories: 'الأقسام',
+    comingSoon: 'المنتجات تظهر هنا قريبًا.',
+    priceFrom: 'يبدأ من',
+    soldOut: 'نفدت الكمية',
+    inStock: 'متوفر',
+    left: (n: string) => `آخر ${n} قطع`,
+    outOfStock: 'غير متوفر',
+    searchLabel: 'ابحث في المنتجات',
+    searchPlaceholder: 'ابحث باسم المنتج',
+    search: 'بحث',
+    clearSearch: 'مسح البحث',
+    noMatch: 'لا توجد منتجات مطابقة',
+    noMatchHint: 'جرّب كلمة أخرى، أو اعرض كل المنتجات.',
+    showAll: 'عرض كل المنتجات',
+    emptyPage: 'لا توجد منتجات في هذه الصفحة.',
+    firstPage: 'العودة إلى الصفحة الأولى',
+    previous: 'السابق',
+    next: 'التالي',
+    pageOf: (page: string, pages: string) => `صفحة ${page} من ${pages}`,
+    pages: 'الصفحات',
+    size: 'المقاس',
+    color: 'اللون',
+    choose: 'اختر المقاس واللون لمعرفة التوفر',
+    chooseSize: 'اختر المقاس لمعرفة التوفر',
+    chooseColor: 'اختر اللون لمعرفة التوفر',
+    photos: 'صور المنتج',
+    photo: (n: number) => `الصورة ${n}`,
+    noPhoto: 'لا توجد صورة',
+    backToStore: 'العودة إلى المتجر',
+    productNotFound: 'المنتج غير موجود أو لم يعد متاحًا',
+    productNotFoundHint: 'ربما أزاله المتجر. تصفح باقي المنتجات.',
+    pageNotFound: 'الصفحة غير موجودة',
+    pageNotFoundHint: 'تأكد من الرابط، أو ارجع إلى المتجر.',
+    tooManyRequests: 'طلبات كثيرة، حاول بعد قليل',
+    home: 'الرئيسية',
+    breadcrumb: 'مسار التصفح',
+    resultsFor: (q: string) => `نتائج البحث عن «${q}»`,
+    count: (n: number, formatted: string) => {
+      const rule = new Intl.PluralRules('ar').select(n)
+      if (rule === 'zero') return 'لا توجد منتجات'
+      if (rule === 'one') return 'منتج واحد'
+      if (rule === 'two') return 'منتجان'
+      if (rule === 'few') return `${formatted} منتجات`
+      return `${formatted} منتج`
+    },
+    description: 'الوصف',
+    rights: (year: string, store: string) => `© ${year} ${store}`,
+    poweredBy: 'متجر يعمل بواسطة OrderFlow',
+  },
+  en: {
+    allProducts: 'All products',
+    categories: 'Categories',
+    comingSoon: 'Products will appear here soon.',
+    priceFrom: 'From',
+    soldOut: 'Sold out',
+    inStock: 'In stock',
+    left: (n: string) => `Only ${n} left`,
+    outOfStock: 'Out of stock',
+    searchLabel: 'Search products',
+    searchPlaceholder: 'Search by product name',
+    search: 'Search',
+    clearSearch: 'Clear search',
+    noMatch: 'No matching products',
+    noMatchHint: 'Try another word, or show every product.',
+    showAll: 'Show all products',
+    emptyPage: 'There are no products on this page.',
+    firstPage: 'Back to the first page',
+    previous: 'Previous',
+    next: 'Next',
+    pageOf: (page: string, pages: string) => `Page ${page} of ${pages}`,
+    pages: 'Pages',
+    size: 'Size',
+    color: 'Color',
+    choose: 'Choose a size and a color to see availability',
+    chooseSize: 'Choose a size to see availability',
+    chooseColor: 'Choose a color to see availability',
+    photos: 'Product photos',
+    photo: (n: number) => `Photo ${n}`,
+    noPhoto: 'No photo',
+    backToStore: 'Back to the store',
+    productNotFound: 'This product does not exist or is no longer available',
+    productNotFoundHint: 'The store may have removed it. Browse the other products.',
+    pageNotFound: 'Page not found',
+    pageNotFoundHint: 'Check the address, or go back to the store.',
+    tooManyRequests: 'Too many requests, try again in a moment',
+    home: 'Home',
+    breadcrumb: 'Breadcrumb',
+    resultsFor: (q: string) => `Results for “${q}”`,
+    count: (n: number, formatted: string) => (n === 1 ? '1 product' : `${formatted} products`),
+    description: 'Description',
+    rights: (year: string, store: string) => `© ${year} ${store}`,
+    poweredBy: 'Store powered by OrderFlow',
+  },
+} as const
+
+export type CatalogMessages = (typeof copy)['ar'] | (typeof copy)['en']
+
+export function catalogMessages(locale: Locale): CatalogMessages {
+  return copy[locale]
+}
