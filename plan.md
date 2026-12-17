@@ -8,7 +8,7 @@
 | Initial market | Egypt |
 | Later market | GCC |
 | Product type | Multi-tenant commerce and order-operations platform |
-| Delivery status | Weeks 0 and 1 done (foundation; data model, statuses, order-number counter, database tests). Week 2 is next |
+| Delivery status | Weeks 0–4 done (foundation; data model, statuses, order-number counter, database tests; auth, store creation, permissions, RLS; product catalog, variants, photos, stock ledger; storefront browsing, first milestone reached). Week 5 (cart and guest checkout) is next |
 | Initial delivery | Pilot for one store |
 | Capacity | One developer, 3–4 hours per day |
 | Requirements source | `OrderFlow_BRD_AR_v1` (25 November 2026) |
@@ -988,7 +988,7 @@ A visually finished screen is not a finished feature.
 5. First vertical slice: create a product with variants and stock, and show it on the storefront.
 6. Then cart and order creation, then confirmation, deposit, and reservation, then fulfillment, then partial shipment and tracking.
 
-Steps 1, 2, and 3 are done. The repository, Docker services, CI, and Spec Kit are in place, and the week-1 schema, statuses, and scenario tests are frozen (`specs/001-data-model`). Step 4 (week 2) is next.
+Steps 1 to 5 are done. The repository, Docker services, CI, and Spec Kit are in place, and the week-1 schema, statuses, and scenario tests are frozen (`specs/001-data-model`). Registration, store creation, permissions, and RLS shipped in week 2 (`specs/002-store-onboarding`). Products with variants, color photos, opening balance, and goods receipt shipped in week 3 (`specs/003-product-catalog`); its manual walk-through and the SC-001 and SC-002 timings are still open. The storefront shipped in week 4 (`specs/004-storefront`): the store's identity, a paged grid with categories and Arabic-aware search, and a product page with per-pair stock labels, in Arabic and English. The first milestone in §18 is reached. Step 6 starts with the cart and guest checkout (week 5).
 
 ---
 
