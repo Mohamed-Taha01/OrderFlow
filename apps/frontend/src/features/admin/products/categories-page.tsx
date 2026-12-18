@@ -31,7 +31,7 @@ import {
   useReorderCategories,
   useUpdateCategory,
 } from './api';
-import { PageHeader } from './components/page-header';
+import { PageHeader } from '@/components/page-header';
 import { SectionCard } from './components/section-card';
 import { productCodeMessage, productMessages } from './messages';
 

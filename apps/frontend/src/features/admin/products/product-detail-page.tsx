@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/ui-store';
 import { useProduct } from './api';
 import { AddVariantsCard } from './components/add-variants-card';
-import { PageHeader } from './components/page-header';
+import { PageHeader } from '@/components/page-header';
 import { PhotoManager } from './components/photo-manager';
 import { ProductEditCard } from './components/product-edit-card';
 import { SectionCard } from './components/section-card';

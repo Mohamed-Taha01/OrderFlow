@@ -1,4 +1,5 @@
 import type { CategorySummary, ProductDetail } from '@orderflow/shared';
+import { createProduct } from './support/storefront';
 import { bootApp, type TestApp } from './support/app';
 import { employeeOf, ownerWithStore } from './support/accounts';
 
@@ -198,6 +199,32 @@ describe('Catalog (e2e)', () => {
         'US1G-BLK-S',
       ]);
       expect(picks.body[0]).toMatchObject({ productName: 'Cotton tee', physical: 0, status: 'Published' });
+    });
+
+    it('picks only variants for sale with forSale=true, with price and exact availability (specs/006 R7)', async () => {
+      const owner = await ownerWithStore(t);
+      const sold = await createProduct(t.db, owner.storeId, {
+        name: 'FS shirt',
+        basePrice: '450.00',
+        variants: [
+          { size: 'M', physical: 5, reserved: 2 },
+          { size: 'L', price: '500.00', physical: 1 },
+          { size: 'S', status: 'Archived', physical: 3 },
+        ],
+      });
+      await createProduct(t.db, owner.storeId, { name: 'FS hidden', status: 'Archived', variants: [{ physical: 2 }] });
+      const all = await owner.agent.get('/api/admin/variants?q=FS').expect(200);
+      expect(all.body).toHaveLength(4);
+      const picks = await owner.agent.get('/api/admin/variants?q=FS&forSale=true').expect(200);
+      expect(
+        picks.body
+          .map((v: { variantId?: string; id: string; size: string; unitPrice: string; available: number }) => [v.size, v.unitPrice, v.available])
+          .sort(),
+      ).toEqual([
+        ['L', '500.00', 1],
+        ['M', '450.00', 3],
+      ]);
+      expect(picks.body.every((v: { id: string }) => sold.variantIds.includes(v.id))).toBe(true);
     });
 
     it('answers 404 for a product of another store, or an id that is not a uuid', async () => {

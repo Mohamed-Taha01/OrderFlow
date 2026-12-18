@@ -465,4 +465,8 @@ export interface VariantPick {
   color: string | null;
   physical: number;
   status: VariantStatus;
+  /** The catalog price: the variant's own, else the product's base price. */
+  unitPrice: string;
+  /** Physical minus reserved: staff see the exact number (specs/006-admin-orders R7). */
+  available: number;
 }

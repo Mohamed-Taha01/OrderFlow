@@ -1,0 +1,97 @@
+import type {
+  OrderLineView,
+  OrderStatus,
+  TimelineEntry,
+} from '@orderflow/shared';
+import { formatDateTime, formatMoney, formatNumber } from '@/lib/format';
+import { useUiStore } from '@/stores/ui-store';
+import { orderMessages } from '../messages';
+
+/**
+ * The order's history as the API maps it (research.md R10): who changed
+ * which part and when. Names, phones, and addresses are never in it.
+ */
+export function OrderTimeline({
+  entries,
+  lines,
+}: {
+  entries: TimelineEntry[];
+  lines: OrderLineView[];
+}) {
+  const locale = useUiStore((state) => state.locale);
+  const t = orderMessages(locale);
+  const status = (value: string | null) =>
+    value ? (t.statuses[value as OrderStatus] ?? value) : t.common.none;
+  const lineName = (id: string | null) => {
+    const line = lines.find((item) => item.id === id);
+    if (!line) return t.common.none;
+    const variant = [line.size, line.color].filter(Boolean).join(' / ');
+    return variant ? `${line.productName} (${variant})` : line.productName;
+  };
+  const quantity = (value: string | null) =>
+    value === null ? t.common.none : formatNumber(Number(value), locale);
+  const price = (value: string | null) =>
+    value === null ? t.common.none : formatMoney(value, locale);
+
+  const text = (entry: TimelineEntry): string => {
+    const tl = t.timeline;
+    switch (entry.event) {
+      case 'created':
+        return tl.created(status(entry.to));
+      case 'status_changed':
+        return entry.lineId
+          ? `${lineName(entry.lineId)}: ${tl.status_changed(entry.from ?? t.common.none, entry.to ?? t.common.none)}`
+          : tl.status_changed(status(entry.from), status(entry.to));
+      case 'customer_edited':
+        return tl.customer_edited;
+      case 'address_edited':
+        return tl.address_edited;
+      case 'notes_edited':
+        return tl.notes_edited;
+      case 'line_added':
+        return tl.line_added(lineName(entry.lineId));
+      case 'line_removed':
+        return tl.line_removed(lineName(entry.lineId));
+      case 'line_quantity_changed':
+        return tl.line_quantity_changed(
+          lineName(entry.lineId),
+          quantity(entry.from),
+          quantity(entry.to),
+        );
+      case 'line_price_changed':
+        return tl.line_price_changed(
+          lineName(entry.lineId),
+          price(entry.from),
+          price(entry.to),
+        );
+    }
+  };
+
+  return (
+    <ol className="grid gap-4 border-s ps-5">
+      {entries.map((entry, index) => (
+        <li key={index} className="relative grid gap-0.5">
+          <span
+            className="absolute -start-[1.6rem] top-1.5 size-2.5 rounded-full bg-primary ring-4 ring-card"
+            aria-hidden
+          />
+          <span className="text-sm font-medium">{text(entry)}</span>
+          {entry.reason && entry.event === 'line_price_changed' ? (
+            <span className="text-sm text-muted-foreground">
+              {t.detail.reason}: {entry.reason}
+            </span>
+          ) : null}
+          <span className="text-xs text-muted-foreground">
+            {entry.actor.kind === 'member' ? (
+              <span dir="ltr">{entry.actor.email}</span>
+            ) : (
+              t.timeline.byCustomer
+            )}
+            {' · '}
+            {formatDateTime(entry.at, locale)}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}

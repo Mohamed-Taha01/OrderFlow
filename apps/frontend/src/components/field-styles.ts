@@ -1,4 +1,4 @@
-/** Native select and textarea styled like the shadcn Input, for the catalog forms. */
+/** Native select and textarea styled like the shadcn Input, for the admin forms. */
 export const selectClass =
   'h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 aria-invalid:border-destructive dark:bg-input/30';
 

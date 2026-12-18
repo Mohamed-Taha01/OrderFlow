@@ -2,7 +2,7 @@ import { Label } from '@/components/ui/label';
 import { useUiStore } from '@/stores/ui-store';
 import { useCategories } from '../api';
 import { productMessages } from '../messages';
-import { selectClass } from './field-styles';
+import { selectClass } from '@/components/field-styles';
 
 /**
  * US5: a category picker. `mode="field"` labels it for a form and offers

@@ -1,5 +1,5 @@
 import type { Me, PermissionKey } from '@orderflow/shared'
-import { FolderTreeIcon, LayoutDashboardIcon, LockIcon, PackageCheckIcon, PackageIcon, UsersIcon } from 'lucide-react'
+import { ClipboardListIcon, FolderTreeIcon, LayoutDashboardIcon, LockIcon, PackageCheckIcon, PackageIcon, UsersIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { PageError, PageLoading } from '@/components/page-state'
@@ -13,6 +13,10 @@ import { SignInPage } from '@/features/admin/auth/sign-in-page'
 import { VerifyEmailPage } from '@/features/admin/auth/verify-email-page'
 import { CreateStorePage } from '@/features/admin/stores/create-store-page'
 import { MembersPage } from '@/features/admin/members/members-page'
+import { orderMessages } from '@/features/admin/orders/messages'
+import { OrderDetailPage } from '@/features/admin/orders/order-detail-page'
+import { EditOrderPage, NewOrderPage } from '@/features/admin/orders/order-form-page'
+import { OrdersPage } from '@/features/admin/orders/orders-page'
 import { CategoriesPage } from '@/features/admin/products/categories-page'
 import { productMessages } from '@/features/admin/products/messages'
 import { ProductDetailPage, type ProductPermissions } from '@/features/admin/products/product-detail-page'
@@ -64,6 +68,7 @@ function MemberArea() {
         const membership = me!.membership!
         const nav: AdminNavItem[] = [
           { to: '/', label: copy.home, icon: LayoutDashboardIcon },
+          { to: '/orders', label: orderMessages(locale).nav.orders, icon: ClipboardListIcon },
           { to: '/products', label: productMessages(locale).nav.products, icon: PackageIcon },
           { to: '/categories', label: productMessages(locale).nav.categories, icon: FolderTreeIcon },
         ]
@@ -105,6 +110,34 @@ function useProductPermissions(): ProductPermissions {
     canReceive: can('inventory.receive'),
     canAdjust: can('inventory.adjust'),
   }
+}
+
+/** What the signed-in member may do with orders; every active member reads them (FR-001). */
+function useOrderPermissions() {
+  const membership = useMe().data?.membership
+  const can = (key: PermissionKey) => Boolean(membership?.isOwner || membership?.permissions.includes(key))
+  return { canCreate: can('orders.create_manual'), canLookup: can('customers.read') }
+}
+
+function Orders() {
+  return <OrdersPage canCreate={useOrderPermissions().canCreate} />
+}
+
+function Order() {
+  return <OrderDetailPage canEdit={useOrderPermissions().canCreate} />
+}
+
+/** Creating and correcting orders need `orders.create_manual`; the API refuses anyone else anyway. */
+function NewOrder() {
+  const permissions = useOrderPermissions()
+  if (!permissions.canCreate) return <Navigate to="/orders" replace />
+  return <NewOrderPage canLookup={permissions.canLookup} />
+}
+
+function EditOrder() {
+  const permissions = useOrderPermissions()
+  if (!permissions.canCreate) return <Navigate to=".." relative="path" replace />
+  return <EditOrderPage canLookup={permissions.canLookup} />
 }
 
 function Products() {
@@ -169,6 +202,10 @@ export default function AdminRoutes() {
       <Route element={<MemberArea />}>
         <Route index element={<StoreHome />} />
         <Route path="members" element={<Members />} />
+        <Route path="orders" element={<Orders />} />
+        <Route path="orders/new" element={<NewOrder />} />
+        <Route path="orders/:id" element={<Order />} />
+        <Route path="orders/:id/edit" element={<EditOrder />} />
         <Route path="products" element={<Products />} />
         <Route path="products/new" element={<NewProduct />} />
         <Route path="products/:id" element={<Product />} />

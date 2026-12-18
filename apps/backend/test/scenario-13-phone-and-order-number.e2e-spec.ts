@@ -1,5 +1,6 @@
 import type { CartQuote, OrderConfirmation } from '@orderflow/shared';
-import { ownerWithStore } from './support/accounts';
+import { employeeOf, ownerWithStore } from './support/accounts';
+import { createBody } from './support/admin-orders';
 import { bootApp, newAgent, type TestApp } from './support/app';
 import { checkoutBody, quoteBody } from './support/checkout';
 import { createProduct } from './support/storefront';
@@ -9,6 +10,7 @@ import { createProduct } from './support/storefront';
  * FR-034): the same phone in any accepted form is one customer in a store,
  * and orders created at the same time receive different numbers. The
  * database half (the counter itself) is in test/db/scenario-13-order-number.
+ * specs/006-admin-orders FR-041 adds manual orders to both halves.
  */
 describe('Scenario 13: phone and order number, through checkout (e2e)', () => {
   let t: TestApp;
@@ -21,6 +23,11 @@ describe('Scenario 13: phone and order number, through checkout (e2e)', () => {
     await t.close();
   });
 
+  const owners = new Map<string, Awaited<ReturnType<typeof ownerWithStore>>>();
+
+  /** A member of the store with `orders.create_manual`. */
+  const moderatorOf = (storeId: string) => employeeOf(t, owners.get(storeId)!, ['orders.create_manual']);
+
   async function shop(stock = 1000) {
     const owner = await ownerWithStore(t);
     const product = await createProduct(t.db, owner.storeId, { variants: [{ physical: stock }] });
@@ -30,6 +37,7 @@ describe('Scenario 13: phone and order number, through checkout (e2e)', () => {
         .send(quoteBody([{ variantId: product.variantIds[0], quantity: 1 }]))
         .expect(200)
     ).body as CartQuote;
+    owners.set(owner.storeId, owner);
     return { slug: owner.store.slug, storeId: owner.storeId, shown };
   }
 
@@ -103,5 +111,58 @@ describe('Scenario 13: phone and order number, through checkout (e2e)', () => {
         .body as OrderConfirmation;
       expect(Number(second.orderNumber.split('-')[2])).toBe(Number(first.orderNumber.split('-')[2]) + 1);
     });
+  });
+
+  describe('specs/006 manual orders: the same rules as checkout (FR-022, FR-041)', () => {
+    it('attaches manual orders typed with one phone in two forms to one customer', async () => {
+      const a = await shop();
+      const variantId = a.shown.lines[0].variantId;
+      const moderator = await moderatorOf(a.storeId);
+      for (const phone of ['01012345678', '+20 10 1234 5678']) {
+        await moderator.agent
+          .post('/api/admin/orders')
+          .send(createBody([{ variantId, quantity: 1 }], { customer: { phone } }))
+          .expect(201);
+      }
+      expect(await customers(a.storeId)).toEqual([
+        { full_name: 'منى أحمد', phone_e164: '+201012345678', orders: 2 },
+      ]);
+    });
+
+    it('ends two manual orders sent at once with one new phone with one customer', async () => {
+      const a = await shop();
+      const variantId = a.shown.lines[0].variantId;
+      const moderator = await moderatorOf(a.storeId);
+      const answers = await Promise.all(
+        [1, 2].map(() =>
+          moderator.agent
+            .post('/api/admin/orders')
+            .send(createBody([{ variantId, quantity: 1 }], { customer: { phone: '01098765432' } })),
+        ),
+      );
+      expect(answers.map((r) => r.status)).toEqual([201, 201]);
+      expect(await customers(a.storeId)).toEqual([
+        { full_name: 'منى أحمد', phone_e164: '+201098765432', orders: 2 },
+      ]);
+    });
+
+    it('gives 20 manual and 20 storefront orders sent at once 40 different numbers', async () => {
+      const a = await shop();
+      const variantId = a.shown.lines[0].variantId;
+      const moderator = await moderatorOf(a.storeId);
+      const responses = await Promise.all([
+        ...Array.from({ length: 20 }, (_, i) =>
+          send(a.slug, checkoutBody(a.shown, { customer: { phone: `011${40000000 + i}` } })),
+        ),
+        ...Array.from({ length: 20 }, (_, i) =>
+          moderator.agent
+            .post('/api/admin/orders')
+            .send(createBody([{ variantId, quantity: 1 }], { customer: { phone: `012${40000000 + i}` } })),
+        ),
+      ]);
+      expect(responses.map((r) => r.status)).toEqual(Array(40).fill(201));
+      const numbers = responses.map((r) => (r.body as { orderNumber: string }).orderNumber);
+      expect(new Set(numbers).size).toBe(40);
+    }, 60_000);
   });
 });

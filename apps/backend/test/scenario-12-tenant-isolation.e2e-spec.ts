@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type { CartQuote } from '@orderflow/shared';
 import { checkoutBody, countRows, quoteBody } from './support/checkout';
 import { addImage, createCategory, createProduct } from './support/storefront';
+import { countAll, createBody, editBody, insertOrder, skuOf } from './support/admin-orders';
+import type { OrderDetail, OrderRow, Page } from '@orderflow/shared';
 
 /**
  * plan.md §17 scenario 12, API half: an owner of store A cannot reach store
@@ -205,5 +207,83 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
     expect(refused.body.reasons).toContain('unavailable');
     expect(await countRows(t.db, a.storeId)).toEqual(beforeA);
     expect(await countRows(t.db, b.storeId)).toEqual(beforeB);
+  });
+  describe("admin orders: store A's member never reaches store B's orders, customers, or variants (specs/006 FR-035, FR-042)", () => {
+    async function twoStoresWithOrders() {
+      const a = await ownerWithStore(t);
+      const b = await ownerWithStore(t);
+      const ownA = await createProduct(t.db, a.storeId, { variants: [{ physical: 5 }] });
+      const ofB = await createProduct(t.db, b.storeId, { variants: [{ physical: 5 }] });
+      const orderOfB = await insertOrder(t.db, b.storeId, {
+        phone: '+201512345678',
+        lines: [{ variantId: ofB.variantIds[0], quantity: 1 }],
+      });
+      const { rows } = await t.db.query<{ id: string }>('SELECT id FROM order_items WHERE order_id = $1', [orderOfB.id]);
+      return { a, b, ownA, ofB, orderOfB, lineOfB: rows[0].id };
+    }
+
+    it("the list never shows B's orders, by number, phone, or SKU (US1)", async () => {
+      const { a, ofB, orderOfB } = await twoStoresWithOrders();
+      const sku = await skuOf(t.db, ofB.variantIds[0]);
+      for (const q of [orderOfB.orderNumber, '01512345678', sku]) {
+        const page = (await a.agent.get(`/api/admin/orders?q=${encodeURIComponent(q)}`).expect(200)).body as Page<OrderRow>;
+        expect(page.items).toEqual([]);
+      }
+    });
+
+    it("B's order id answers 404, like an unknown id (US2)", async () => {
+      const { a, orderOfB } = await twoStoresWithOrders();
+      const foreign = await a.agent.get(`/api/admin/orders/${orderOfB.id}`).expect(404);
+      const unknown = await a.agent.get(`/api/admin/orders/${randomUUID()}`).expect(404);
+      expect(foreign.body).toEqual(unknown.body);
+      expect(foreign.body.code).toBe('order_not_found');
+    });
+
+    it("quote and create naming B's variant answer 404 and write nothing (US3)", async () => {
+      const { a, b, ofB } = await twoStoresWithOrders();
+      const beforeA = await countAll(t.db, a.storeId);
+      const beforeB = await countAll(t.db, b.storeId);
+      const quote = await a.agent
+        .post('/api/admin/orders/quote')
+        .send({ lines: [{ variantId: ofB.variantIds[0], quantity: 1 }] })
+        .expect(200);
+      expect(quote.body.lines[0]).toMatchObject({ problem: 'not_for_sale', unitPrice: null });
+      const created = await a.agent
+        .post('/api/admin/orders')
+        .send(createBody([{ variantId: ofB.variantIds[0], quantity: 1 }]))
+        .expect(404);
+      expect(created.body.code).toBe('variant_not_found');
+      expect(await countAll(t.db, a.storeId)).toEqual(beforeA);
+      expect(await countAll(t.db, b.storeId)).toEqual(beforeB);
+    });
+
+    it("an edit of B's order, or naming B's line on A's order, answers 404 and writes nothing (US5)", async () => {
+      const { a, b, ownA, orderOfB, lineOfB } = await twoStoresWithOrders();
+      const own = (
+        await a.agent
+          .post('/api/admin/orders')
+          .send(createBody([{ variantId: ownA.variantIds[0], quantity: 1 }]))
+          .expect(201)
+      ).body as OrderDetail;
+      const beforeA = await countAll(t.db, a.storeId);
+      const beforeB = await countAll(t.db, b.storeId);
+      await a.agent
+        .patch(`/api/admin/orders/${orderOfB.id}`)
+        .send(editBody(own))
+        .expect(404);
+      const foreignLine = await a.agent
+        .patch(`/api/admin/orders/${own.id}`)
+        .send(editBody(own, { lines: [{ id: lineOfB, variantId: ownA.variantIds[0], quantity: 1 }] }))
+        .expect(404);
+      expect(foreignLine.body.code).toBe('line_not_found');
+      expect(await countAll(t.db, a.storeId)).toEqual(beforeA);
+      expect(await countAll(t.db, b.storeId)).toEqual(beforeB);
+    });
+
+    it("B's customer phone looks like a new customer under A (US6)", async () => {
+      const { a } = await twoStoresWithOrders();
+      const lookup = await a.agent.get(`/api/admin/customers/lookup?phone=${encodeURIComponent('01512345678')}`).expect(200);
+      expect(lookup.body).toEqual({ found: false });
+    });
   });
 });

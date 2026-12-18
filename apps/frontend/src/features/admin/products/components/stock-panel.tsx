@@ -16,7 +16,7 @@ import { formatDateTime, formatNumber } from '@/lib/format';
 import { type Locale, useUiStore } from '@/stores/ui-store';
 import { useAdjustStock, useOpeningBalance, useVariantStock } from '../api';
 import { productCodeMessage, productMessages } from '../messages';
-import { Pager } from './pager';
+import { Pager } from '@/components/pager';
 
 const asNumber = (value: unknown) =>
   value === '' || value === undefined ? undefined : Number(value);

@@ -11,9 +11,9 @@ import { formatMoney, formatNumber } from '@/lib/format';
 import { useUiStore } from '@/stores/ui-store';
 import { useProducts } from './api';
 import { CategorySelect } from './components/category-select';
-import { selectClass } from './components/field-styles';
-import { PageHeader } from './components/page-header';
-import { Pager } from './components/pager';
+import { selectClass } from '@/components/field-styles';
+import { PageHeader } from '@/components/page-header';
+import { Pager } from '@/components/pager';
 import { productMessages } from './messages';
 
 /**

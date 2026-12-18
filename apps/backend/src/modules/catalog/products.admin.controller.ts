@@ -101,7 +101,7 @@ export class ProductsAdminController {
     @Member() member: CurrentMember,
     @Query({ schema: variantSearchQuerySchema }) query: VariantSearchQuery,
   ): Promise<VariantPick[]> {
-    return this.products.searchVariants(member, query.q);
+    return this.products.searchVariants(member, query.q, query.forSale);
   }
 
   @Patch('variants/:id')

@@ -1,0 +1,353 @@
+import { Injectable } from '@nestjs/common';
+import {
+  type CustomerLookup,
+  type MissingField,
+  type OrderDetail,
+  type TimelineEntry,
+  type TimelineEvent,
+  type DepositStatus,
+  type LineStatus,
+  normalizeEgyptianPhone,
+  ORDER_LIST_PAGE_SIZE,
+  type OrderListQuery,
+  type OrderRow,
+  type OrderSource,
+  type OrderStatus,
+  type Page,
+  type ShipmentStatus,
+  staffBadge,
+} from '@orderflow/shared';
+import type { CurrentMember } from '../../common/auth/current-member';
+import { TenantService } from '../../common/tenant/tenant.service';
+import type { Tx } from '../../common/tenant/with-tenant';
+import { Prisma } from '../../generated/prisma/client';
+import { ProductsService } from '../catalog/products.service';
+import { MembersService } from '../stores/members.service';
+import { orderNotFound } from './orders.errors';
+
+/** `%`, `_`, and `\` typed in the search are matched as themselves. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+interface ListRow {
+  id: string;
+  order_number: string;
+  created_at: Date;
+  customer_name: string | null;
+  customer_phone: string | null;
+  source: OrderSource;
+  order_status: OrderStatus;
+  deposit_status: DepositStatus;
+  total: string;
+  line_statuses: LineStatus[];
+  shipment_statuses: ShipmentStatus[];
+  total_count: number;
+}
+
+/**
+ * The orders register (specs/006-admin-orders research.md R11): the list,
+ * the detail, and the phone lookup. Reads only; every query runs in the
+ * member's store through `withTenant`, and the badge is computed by the
+ * shared rule, never stored (E-09).
+ */
+@Injectable()
+export class OrderRegisterService {
+  constructor(
+    private readonly tenant: TenantService,
+    private readonly products: ProductsService,
+    private readonly members: MembersService,
+  ) {}
+
+  async list(
+    member: CurrentMember,
+    query: OrderListQuery,
+  ): Promise<Page<OrderRow>> {
+    const storeId = member.storeId;
+    const where: Prisma.Sql[] = [Prisma.sql`o.store_id = ${storeId}::uuid`];
+
+    if (query.q) {
+      const pattern = `%${escapeLike(query.q)}%`;
+      const phone = normalizeEgyptianPhone(query.q);
+      const matches = [
+        Prisma.sql`o.order_number ILIKE ${pattern}`,
+        Prisma.sql`EXISTS (SELECT 1 FROM order_items i
+                            WHERE i.store_id = o.store_id AND i.order_id = o.id AND i.sku ILIKE ${pattern})`,
+      ];
+      if (phone) matches.push(Prisma.sql`o.customer_phone = ${phone}`);
+      where.push(Prisma.sql`(${Prisma.join(matches, ' OR ')})`);
+    }
+    if (query.status.length > 0) {
+      where.push(
+        Prisma.sql`o.order_status::text IN (${Prisma.join(query.status)})`,
+      );
+    }
+    if (query.source.length > 0) {
+      where.push(Prisma.sql`o.source::text IN (${Prisma.join(query.source)})`);
+    }
+    // Calendar days in the store's timezone (Africa/Cairo by default).
+    const zone = Prisma.sql`(SELECT timezone FROM stores WHERE id = ${storeId}::uuid)`;
+    if (query.from) {
+      where.push(
+        Prisma.sql`o.created_at >= (${query.from}::date)::timestamp AT TIME ZONE ${zone}`,
+      );
+    }
+    if (query.to) {
+      where.push(
+        Prisma.sql`o.created_at < ((${query.to}::date) + 1)::timestamp AT TIME ZONE ${zone}`,
+      );
+    }
+
+    const offset = (query.page - 1) * ORDER_LIST_PAGE_SIZE;
+    const rows = await this.tenant.withTenant(
+      storeId,
+      (tx) =>
+        tx.$queryRaw<ListRow[]>`
+        SELECT o.id, o.order_number, o.created_at, o.customer_name, o.customer_phone,
+               o.source, o.order_status, o.deposit_status, o.total::text AS total,
+               COALESCE((SELECT array_agg(i.line_status::text) FROM order_items i
+                          WHERE i.store_id = o.store_id AND i.order_id = o.id), '{}') AS line_statuses,
+               COALESCE((SELECT array_agg(s.status::text) FROM shipments s
+                          WHERE s.store_id = o.store_id AND s.order_id = o.id), '{}') AS shipment_statuses,
+               count(*) OVER ()::int AS total_count
+          FROM orders o
+         WHERE ${Prisma.join(where, ' AND ')}
+         ORDER BY o.created_at DESC, o.id DESC
+         LIMIT ${ORDER_LIST_PAGE_SIZE} OFFSET ${offset}`,
+    );
+
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        orderNumber: row.order_number,
+        createdAt: row.created_at.toISOString(),
+        customerName: row.customer_name,
+        customerPhone: row.customer_phone,
+        source: row.source,
+        orderStatus: row.order_status,
+        badge: staffBadge({
+          orderStatus: row.order_status,
+          depositStatus: row.deposit_status,
+          lineStatuses: row.line_statuses,
+          shipmentStatuses: row.shipment_statuses,
+        }),
+        activeLineCount: row.line_statuses.filter(
+          (status) => status !== 'Cancelled',
+        ).length,
+        total: row.total,
+      })),
+      page: query.page,
+      pageSize: ORDER_LIST_PAGE_SIZE,
+      total: rows[0]?.total_count ?? 0,
+    };
+  }
+
+  /** One order of the member's store, or 404 `order_not_found` (FR-006–FR-008). */
+  async detail(member: CurrentMember, id: string): Promise<OrderDetail> {
+    const detail = await this.tenant.withTenant(member.storeId, (tx) =>
+      this.detailIn(tx, member.storeId, id),
+    );
+    if (!detail) throw orderNotFound();
+    return detail;
+  }
+
+  /**
+   * The detail read inside a transaction already open on the store, so a
+   * create or an edit answers with what it just wrote. Null when the order
+   * is not in this store.
+   */
+  async detailIn(
+    tx: Tx,
+    storeId: string,
+    id: string,
+  ): Promise<OrderDetail | null> {
+    const order = await tx.order.findUnique({
+      where: { storeId_id: { storeId, id } },
+      include: {
+        items: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+        // A shipment starts at courier handover (week 9).
+        shipments: {
+          select: { id: true, status: true, handedOverAt: true },
+          orderBy: { handedOverAt: 'asc' },
+        },
+        statusHistory: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+      },
+    });
+    if (!order) return null;
+
+    const photos = await this.products.variantPhotos(
+      tx,
+      storeId,
+      order.items.map((item) => item.variantId),
+    );
+    const authors = [
+      order.createdById,
+      ...order.statusHistory.map((row) => row.changedById),
+    ].filter((userId): userId is string => userId !== null);
+    const emails = await this.members.emailsOf(tx, authors);
+    const money = (value: Prisma.Decimal) => value.toFixed(2);
+
+    return {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      source: order.source,
+      orderStatus: order.orderStatus,
+      badge: staffBadge({
+        orderStatus: order.orderStatus,
+        depositStatus: order.depositStatus,
+        lineStatuses: order.items.map((item) => item.lineStatus),
+        shipmentStatuses: order.shipments.map((shipment) => shipment.status),
+      }),
+      missingFields: order.missingFields as MissingField[],
+      createdAt: order.createdAt.toISOString(),
+      updatedAt: order.updatedAt.toISOString(),
+      createdBy: order.createdById
+        ? { email: emails.get(order.createdById) ?? '' }
+        : null,
+      customer: {
+        fullName: order.customerName,
+        phone: order.customerPhone,
+        governorate: order.governorate,
+        area: order.area,
+        street: order.street,
+        landmark: order.landmark,
+      },
+      notes: order.notes,
+      lines: order.items.map((item) => ({
+        id: item.id,
+        variantId: item.variantId,
+        imageUrl: photos.get(item.variantId)?.imageUrl ?? null,
+        productName: item.productName,
+        sku: item.sku,
+        size: item.size,
+        color: item.color,
+        quantity: item.quantity,
+        catalogUnitPrice: money(item.catalogUnitPrice),
+        unitPrice: money(item.unitPrice),
+        priceReason: item.priceOverrideReason,
+        lineTotal: money(item.lineTotal),
+        lineStatus: item.lineStatus,
+        forSale: photos.get(item.variantId)?.forSale ?? false,
+      })),
+      subtotal: money(order.subtotal),
+      shippingFee: money(order.shippingFee),
+      total: money(order.total),
+      balanceDue: money(order.balanceDue),
+      deposit: {
+        status: order.depositStatus,
+        amount: order.depositAmount ? money(order.depositAmount) : null,
+      },
+      collection: { status: order.collectionStatus },
+      shipments: order.shipments.map((shipment) => ({
+        id: shipment.id,
+        status: shipment.status,
+        createdAt: shipment.handedOverAt.toISOString(),
+      })),
+      timeline: timeline(order.statusHistory, emails),
+      editable:
+        order.orderStatus === 'Draft' ||
+        order.orderStatus === 'AwaitingConfirmation',
+    };
+  }
+
+  /** The store's customer for a phone, with their order count (FR-023). No id leaves. */
+  async lookup(member: CurrentMember, phone: string): Promise<CustomerLookup> {
+    return this.tenant.withTenant(member.storeId, async (tx) => {
+      const customer = await tx.customer.findUnique({
+        where: {
+          storeId_phoneE164: { storeId: member.storeId, phoneE164: phone },
+        },
+        select: { fullName: true, _count: { select: { orders: true } } },
+      });
+      return customer
+        ? {
+            found: true,
+            fullName: customer.fullName,
+            orderCount: customer._count.orders,
+          }
+        : { found: false };
+    });
+  }
+}
+
+interface HistoryRecord {
+  subject: string;
+  subjectId: string;
+  field: string;
+  oldStatus: string | null;
+  newStatus: string;
+  changedById: string | null;
+  reason: string | null;
+  createdAt: Date;
+}
+
+const ORDER_PARTS: Record<string, TimelineEvent> = {
+  customer: 'customer_edited',
+  address: 'address_edited',
+  notes: 'notes_edited',
+};
+
+/**
+ * History rows as timeline entries (research.md R10). Rows of one
+ * transaction share a time, so within one instant the creation comes first,
+ * then the edited parts, then the lines, and a status change last: the
+ * order in which the staff member's save reads.
+ */
+function timeline(
+  rows: HistoryRecord[],
+  emails: Map<string, string>,
+): TimelineEntry[] {
+  const entries: { rank: number; index: number; entry: TimelineEntry }[] = [];
+  rows.forEach((row, index) => {
+    let event: TimelineEvent | undefined;
+    let rank = 1;
+    let lineId: string | null = null;
+    if (row.subject === 'Order') {
+      if (row.field === 'status') {
+        event = row.oldStatus === null ? 'created' : 'status_changed';
+        rank = row.oldStatus === null ? 0 : 3;
+      } else {
+        event = ORDER_PARTS[row.field];
+      }
+    } else if (row.subject === 'Line') {
+      rank = 2;
+      lineId = row.subjectId;
+      if (row.field === 'quantity') event = 'line_quantity_changed';
+      else if (row.field === 'unit_price') event = 'line_price_changed';
+      else if (row.field === 'status') {
+        event =
+          row.oldStatus === null
+            ? 'line_added'
+            : row.newStatus === 'Cancelled' &&
+                row.reason === 'removed_before_confirmation'
+              ? 'line_removed'
+              : 'status_changed';
+      }
+    }
+    // Shipment and reservation rows arrive with weeks 7–9.
+    if (!event) return;
+    entries.push({
+      rank,
+      index,
+      entry: {
+        at: row.createdAt.toISOString(),
+        actor: row.changedById
+          ? { kind: 'member', email: emails.get(row.changedById) ?? '' }
+          : { kind: 'customer' },
+        event,
+        lineId,
+        from: row.oldStatus,
+        to: row.newStatus,
+        reason: row.reason,
+      },
+    });
+  });
+  return entries
+    .sort(
+      (a, b) =>
+        a.entry.at.localeCompare(b.entry.at) ||
+        a.rank - b.rank ||
+        a.index - b.index,
+    )
+    .map(({ entry }) => entry);
+}

@@ -22,6 +22,12 @@ describe('scrubPii', () => {
     });
   });
 
+  it('redacts the name and phone of an admin order row (specs/006-admin-orders R14)', () => {
+    expect(
+      scrubPii({ orderNumber: 'RUNX-2612-0042', customerName: 'منى أحمد', customerPhone: '+201012345678', total: '950.00' }),
+    ).toEqual({ orderNumber: 'RUNX-2612-0042', customerName: '[redacted]', customerPhone: '[redacted]', total: '950.00' });
+  });
+
   it('keeps no personal value of a checkout body (specs/005-storefront-checkout R12)', () => {
     const body = {
       checkoutKey: '7c1e4d2a-0000-4000-8000-000000000000',

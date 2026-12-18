@@ -1,0 +1,308 @@
+import { governorateName, type OrderDetail } from '@orderflow/shared';
+import {
+  BanknoteIcon,
+  CircleAlertIcon,
+  HistoryIcon,
+  ImageOffIcon,
+  ListIcon,
+  LockIcon,
+  type LucideIcon,
+  PencilIcon,
+  TruckIcon,
+  UserIcon,
+} from 'lucide-react';
+import { useId, type ReactNode } from 'react';
+import { Link, useParams } from 'react-router';
+import { PageHeader } from '@/components/page-header';
+import { PageError, PageLoading } from '@/components/page-state';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { formatDateTime, formatMoney, formatNumber } from '@/lib/format';
+import { useUiStore } from '@/stores/ui-store';
+import { useOrder } from './api';
+import { OrderBadge } from './components/order-badge';
+import { OrderTimeline } from './components/order-timeline';
+import { orderMessages } from './messages';
+
+/** A titled block of the detail, named for screen readers by its heading. */
+function Section({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <Card className="gap-0 py-0" role="region" aria-labelledby={id}>
+      <CardHeader className="flex items-center gap-3 border-b px-5 py-4">
+        <span
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+          aria-hidden
+        >
+          <Icon className="size-4" />
+        </span>
+        <CardTitle>
+          <h2 id={id} className="text-base font-semibold">
+            {title}
+          </h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="px-5 py-5">{children}</CardContent>
+    </Card>
+  );
+}
+
+function Row({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-sm font-medium">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * US2: one order as staff see it (FR-006–FR-008): customer, address, lines
+ * with their snapshots, the money as the store computed it, deposit and
+ * collection read-only, shipments, and the timeline.
+ */
+export function OrderDetailPage({ canEdit }: { canEdit: boolean }) {
+  const { id = '' } = useParams();
+  const locale = useUiStore((state) => state.locale);
+  const t = orderMessages(locale);
+  const order = useOrder(id);
+
+  if (order.isPending) return <PageLoading />;
+  if (order.isError) return <PageError onRetry={() => void order.refetch()} />;
+  const data: OrderDetail = order.data;
+  const money = (amount: string) => formatMoney(amount, locale);
+  const none = <span className="text-muted-foreground">{t.common.none}</span>;
+  const customer = data.customer;
+  const governorate = customer.governorate
+    ? (governorateName(customer.governorate, locale) ?? customer.governorate)
+    : null;
+
+  return (
+    <div className="grid gap-6 *:min-w-0">
+      <PageHeader
+        back={{ to: '/orders', label: t.common.back }}
+        title={<span dir="ltr">{data.orderNumber}</span>}
+        meta={
+          <>
+            <OrderBadge badge={data.badge} />
+            <span className="text-sm text-muted-foreground">
+              {t.sources[data.source]}
+            </span>
+          </>
+        }
+        description={`${t.detail.createdAt} ${formatDateTime(data.createdAt, locale)}`}
+        actions={
+          canEdit && data.editable ? (
+            <Button asChild variant="outline">
+              <Link to={`/orders/${data.id}/edit`}>
+                <PencilIcon aria-hidden />
+                {t.common.edit}
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
+
+      {!data.editable ? (
+        <Alert>
+          <LockIcon aria-hidden />
+          <AlertDescription>{t.detail.lockedNote}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {data.missingFields.length > 0 ? (
+        <section
+          aria-label={t.detail.missing}
+          className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4"
+        >
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+            <CircleAlertIcon className="size-4 text-amber-600" aria-hidden />
+            {t.detail.missing}
+          </h2>
+          <ul className="flex flex-wrap gap-2">
+            {data.missingFields.map((field) => (
+              <li key={field}>
+                <Badge variant="outline">{t.missing[field]}</Badge>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="grid content-start gap-6 *:min-w-0">
+          <Section icon={ListIcon} title={t.detail.lines}>
+            <div className="-mx-5 -my-5 overflow-x-auto">
+              <table className="w-full text-sm">
+                <tbody>
+                  {data.lines.map((line) => {
+                    const variant = [line.size, line.color]
+                      .filter(Boolean)
+                      .join(' / ');
+                    const removed = line.lineStatus === 'Cancelled';
+                    return (
+                      <tr
+                        key={line.id}
+                        className={
+                          removed
+                            ? 'border-b text-muted-foreground last:border-0'
+                            : 'border-b last:border-0'
+                        }
+                      >
+                        <td className="w-14 py-3 ps-5">
+                          {line.imageUrl ? (
+                            <img
+                              src={line.imageUrl}
+                              alt=""
+                              className="size-10 rounded-md object-cover ring-1 ring-foreground/10"
+                            />
+                          ) : (
+                            <span
+                              className="flex size-10 items-center justify-center rounded-md bg-muted"
+                              aria-hidden
+                            >
+                              <ImageOffIcon className="size-4 text-muted-foreground" />
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <div
+                            className={
+                              removed
+                                ? 'font-medium line-through'
+                                : 'font-medium'
+                            }
+                          >
+                            {line.productName}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                            {variant ? <span>{variant}</span> : null}
+                            <span dir="ltr">{line.sku}</span>
+                            {line.lineStatus !== 'Open' ? (
+                              <Badge variant="outline">
+                                {t.lineStatuses[line.lineStatus]}
+                              </Badge>
+                            ) : null}
+                            {!line.forSale && !removed ? (
+                              <span>{t.detail.notForSale}</span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <div>
+                            {formatNumber(line.quantity, locale)} ×{' '}
+                            {money(line.unitPrice)}
+                          </div>
+                          {line.priceReason !== null ? (
+                            <div className="grid text-xs text-muted-foreground">
+                              <span>
+                                {t.detail.catalogPrice(
+                                  money(line.catalogUnitPrice),
+                                )}
+                              </span>
+                              <span>
+                                {t.detail.reason}: {line.priceReason}
+                              </span>
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="py-3 pe-5 text-end font-medium whitespace-nowrap">
+                          {money(line.lineTotal)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+
+          <Section icon={HistoryIcon} title={t.detail.timeline}>
+            <OrderTimeline entries={data.timeline} lines={data.lines} />
+          </Section>
+        </div>
+
+        <div className="grid content-start gap-6 *:min-w-0">
+          <Section icon={UserIcon} title={t.detail.customer}>
+            <dl className="grid gap-2">
+              <Row label={t.form.fullName}>
+                {customer.fullName ?? (
+                  <span className="text-muted-foreground">{t.list.noName}</span>
+                )}
+              </Row>
+              <Row label={t.form.phone}>
+                {customer.phone ? (
+                  <span dir="ltr">{customer.phone}</span>
+                ) : (
+                  none
+                )}
+              </Row>
+              <Row label={t.form.governorate}>{governorate ?? none}</Row>
+              <Row label={t.form.area}>{customer.area ?? none}</Row>
+              <Row label={t.form.street}>{customer.street ?? none}</Row>
+              {customer.landmark ? (
+                <Row label={t.detail.landmark}>{customer.landmark}</Row>
+              ) : null}
+              {data.notes ? (
+                <Row label={t.detail.notes}>{data.notes}</Row>
+              ) : null}
+            </dl>
+          </Section>
+
+          <Section icon={BanknoteIcon} title={t.detail.money}>
+            <dl className="grid gap-2">
+              <Row label={t.detail.subtotal}>{money(data.subtotal)}</Row>
+              <Row label={t.detail.shippingFee}>
+                {Number(data.shippingFee) === 0
+                  ? t.detail.free
+                  : money(data.shippingFee)}
+              </Row>
+              <Row label={t.detail.total}>{money(data.total)}</Row>
+              <Row label={t.detail.balanceDue}>{money(data.balanceDue)}</Row>
+              <div className="my-1 border-t" />
+              <Row label={t.detail.deposit}>
+                {t.deposit[data.deposit.status]}
+                {data.deposit.amount ? ` · ${money(data.deposit.amount)}` : ''}
+              </Row>
+              <Row label={t.detail.collection}>
+                {t.collection[data.collection.status]}
+              </Row>
+            </dl>
+          </Section>
+
+          <Section icon={TruckIcon} title={t.detail.shipments}>
+            {data.shipments.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t.detail.noShipments}
+              </p>
+            ) : (
+              <ul className="grid gap-2">
+                {data.shipments.map((shipment) => (
+                  <li
+                    key={shipment.id}
+                    className="flex justify-between gap-3 text-sm"
+                  >
+                    <span>{shipment.status}</span>
+                    <span className="text-muted-foreground">
+                      {formatDateTime(shipment.createdAt, locale)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        </div>
+      </div>
+    </div>
+  );
+}

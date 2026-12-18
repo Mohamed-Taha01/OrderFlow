@@ -51,8 +51,8 @@ describe('User Story 5: tenant links', () => {
             [store.id, phone],
           );
           await client.query(
-            `INSERT INTO orders (store_id, order_number, source, subtotal, shipping_fee, total, balance_due)
-             VALUES ($1, 'SAME-2612-0001', 'Phone', 0, 0, 0, 0)`,
+            `INSERT INTO orders (store_id, order_number, source, missing_fields, subtotal, shipping_fee, total, balance_due)
+             VALUES ($1, 'SAME-2612-0001', 'Phone', ARRAY['lines'], 0, 0, 0, 0)`,
             [store.id],
           );
         }
@@ -72,8 +72,8 @@ describe('User Story 5: tenant links', () => {
       ],
       [
         'order number',
-        `INSERT INTO orders (store_id, order_number, source, subtotal, shipping_fee, total, balance_due)
-         SELECT store_id, order_number, 'Phone', 0, 0, 0, 0 FROM orders WHERE id = $1`,
+        `INSERT INTO orders (store_id, order_number, source, missing_fields, subtotal, shipping_fee, total, balance_due)
+         SELECT store_id, order_number, 'Phone', ARRAY['lines'], 0, 0, 0, 0 FROM orders WHERE id = $1`,
         'order',
       ],
     ])('rejects a duplicate %s inside one store', async (_name, sql, kind) => {

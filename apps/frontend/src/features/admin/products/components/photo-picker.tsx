@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/ui-store';
 import { productMessages } from '../messages';
 import { matchColor, rejectPhoto, type StagedPhoto } from '../staged-photos';
-import { selectClass } from './field-styles';
+import { selectClass } from '@/components/field-styles';
 
 const GENERAL = '';
 
