@@ -132,8 +132,9 @@ export interface TestOrder {
 }
 
 /**
- * Inserts a complete order with its lines. Totals are computed here so the
- * record rules hold; the shipping fee is zero unless given.
+ * Inserts a complete order with its lines, then moves it to `status`. Totals
+ * are computed here so the record rules hold; the shipping fee is zero unless
+ * given.
  */
 export async function createOrder(
   client: PoolClient,
@@ -201,7 +202,7 @@ export async function createOrder(
       store.id,
       orderNumber,
       customer.id,
-      options.status ?? 'AwaitingConfirmation',
+      'AwaitingConfirmation',
       subtotal,
       shippingFee,
       total,
@@ -232,6 +233,20 @@ export async function createOrder(
       ],
     );
     itemIds.push(item.id);
+  }
+
+  // Lines go in while the order awaits confirmation, as in the real flow:
+  // order_items_frozen refuses a line on a later order (specs/006-admin-orders R5).
+  // A draft must list something missing (orders_draft_has_missing_check).
+  const status = options.status ?? 'AwaitingConfirmation';
+  if (status !== 'AwaitingConfirmation') {
+    await client.query(
+      `UPDATE orders
+          SET order_status = $2::order_status,
+              missing_fields = CASE WHEN $2 = 'Draft' THEN ARRAY['street'] ELSE missing_fields END
+        WHERE id = $1`,
+      [order.id, status],
+    );
   }
 
   return {

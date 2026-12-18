@@ -5,7 +5,8 @@ import type { Locale } from '@/stores/ui-store'
 
 /**
  * Egypt's governorates, named in the customer's language; the value sent is
- * the fixed key (research.md R9). A native select: it opens the phone's own
+ * the fixed key (specs/005-storefront-checkout research.md R9). Shared by the
+ * storefront checkout and the admin order form. A native select: it opens the phone's own
  * picker, which suits a long list on a small screen.
  */
 export function GovernorateSelect({

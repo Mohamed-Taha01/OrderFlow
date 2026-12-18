@@ -17,7 +17,7 @@ import { useUiStore } from '@/stores/ui-store';
 import { useDeleteProduct, useUpdateProduct } from '../api';
 import { productCodeMessage, productMessages } from '../messages';
 import { CategorySelect } from './category-select';
-import { textareaClass } from './field-styles';
+import { textareaClass } from '@/components/field-styles';
 import { SectionCard } from './section-card';
 
 type FormValues = {

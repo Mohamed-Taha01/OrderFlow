@@ -16,6 +16,8 @@ const picks: VariantPick[] = [
     color: 'Black',
     physical: 4,
     status: 'Published',
+    unitPrice: '250.00',
+    available: 4,
   },
   {
     id: '00000000-0000-4000-8000-000000000002',
@@ -25,6 +27,8 @@ const picks: VariantPick[] = [
     color: 'White',
     physical: 0,
     status: 'Published',
+    unitPrice: '250.00',
+    available: 0,
   },
 ];
 

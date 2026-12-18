@@ -101,6 +101,19 @@ export class MembersService {
     private readonly config: ConfigService,
   ) {}
 
+  /**
+   * The email of each user in `userIds`, for authors on an order's timeline
+   * (specs/006-admin-orders research.md R10). Users have no display name yet.
+   */
+  async emailsOf(tx: Tx, userIds: readonly string[]): Promise<Map<string, string>> {
+    if (userIds.length === 0) return new Map();
+    const users = await tx.user.findMany({
+      where: { id: { in: [...new Set(userIds)] } },
+      select: { id: true, email: true },
+    });
+    return new Map(users.map((user) => [user.id, user.email]));
+  }
+
   async list(member: CurrentMember): Promise<MemberSummary[]> {
     const rows = await this.tenant.withTenant(member.storeId, (tx) =>
       tx.storeMembership.findMany({

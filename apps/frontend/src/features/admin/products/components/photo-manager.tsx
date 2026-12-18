@@ -25,7 +25,7 @@ import {
   useUploadImage,
 } from '../api';
 import { productCodeMessage, productMessages } from '../messages';
-import { selectClass } from './field-styles';
+import { selectClass } from '@/components/field-styles';
 import { SectionCard } from './section-card';
 
 /** The value of the "general photo" choice in a color select. */

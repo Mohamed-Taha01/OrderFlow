@@ -13,6 +13,11 @@ export type ProductListQuery = z.output<typeof productListQuerySchema>;
 /** `GET /api/admin/variants` query: the receipt form's picker. */
 export const variantSearchQuerySchema = z.object({
   q: z.string().trim().max(100).optional().transform((q) => q ?? ''),
+  /** Only published variants of published products: what an order line may use (specs/006-admin-orders R7). */
+  forSale: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
 });
 export type VariantSearchQuery = z.output<typeof variantSearchQuerySchema>;
 

@@ -135,7 +135,7 @@ export function productRow(product: ProductWithRow): ProductRow {
 }
 
 export const variantPickInclude = {
-  product: { select: { name: true } },
+  product: { select: { name: true, basePrice: true } },
   inventory: { select: { physicalQuantity: true, reservedQuantity: true } },
 } as const satisfies Prisma.ProductVariantInclude;
 
@@ -150,5 +150,7 @@ export function variantPick(variant: VariantWithPick): VariantPick {
     color: variant.color,
     physical: balance(variant).physical,
     status: variant.status,
+    unitPrice: (variant.priceOverride ?? variant.product.basePrice).toFixed(2),
+    available: balance(variant).available,
   };
 }

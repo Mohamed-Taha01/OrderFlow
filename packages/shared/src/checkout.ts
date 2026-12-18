@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { governorateSchema } from './governorates';
 import { egyptianPhoneSchema } from './phone';
 import type { StorefrontStock } from './storefront';
+import { idSchema, optionalText, requiredText } from './text';
+
+export { isUuid } from './text';
 
 /**
  * The cart and guest checkout contract (specs/005-storefront-checkout,
@@ -12,42 +15,10 @@ import type { StorefrontStock } from './storefront';
 export const CART_MAX_LINES = 20;
 export const LINE_MAX_QUANTITY = 10;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Whether `value` looks like an id the API accepts. */
-export function isUuid(value: unknown): value is string {
-  return typeof value === 'string' && UUID.test(value);
-}
-
-const idSchema = z
-  .string({ message: 'invalid_id' })
-  .regex(UUID, { message: 'invalid_id' })
-  .transform((id) => id.toLowerCase());
-
 /** An amount the customer saw, as the API sent it: two decimals. Compared, never stored. */
 const expectedMoneySchema = z
   .string({ message: 'money_invalid' })
   .regex(/^\d{1,10}\.\d{2}$/, { message: 'money_invalid' });
-
-/** Trimmed; empty is `required`; then the length limits. */
-function requiredText(min: number, max: number) {
-  return z
-    .string({ message: 'required' })
-    .trim()
-    .min(1, { message: 'required' })
-    .min(min, { message: 'too_short' })
-    .max(max, { message: 'too_long' });
-}
-
-/** Trimmed; empty or absent is `null`. */
-function optionalText(max: number) {
-  return z
-    .string()
-    .trim()
-    .max(max, { message: 'too_long' })
-    .nullish()
-    .transform((value) => (value ? value : null));
-}
 
 // ---------------------------------------------------------------------------
 // Cart

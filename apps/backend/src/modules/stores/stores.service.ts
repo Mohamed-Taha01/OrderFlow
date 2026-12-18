@@ -3,6 +3,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { CreateStoreInput, Me, PublicStore } from '@orderflow/shared';
 import { ApiError, isUniqueViolation, uniqueViolationToFields } from '../../common/errors/api-error';
 import { TenantService } from '../../common/tenant/tenant.service';
+import type { Tx } from '../../common/tenant/with-tenant';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import type { AuthUser } from '../auth/auth-user';
 import { AuthService } from '../auth/auth.service';
@@ -48,6 +49,23 @@ export class StoresService {
       select: { id: true, lowStockThreshold: true, shippingFee: true },
     });
     return store ? { ...store, shippingFee: store.shippingFee.toFixed(2) } : null;
+  }
+
+  /**
+   * What staff orders need from the store, read in the caller's tenant
+   * transaction (specs/006-admin-orders research.md R7, R11): the flat
+   * shipping fee (two decimals), the low-stock threshold, and the timezone
+   * that dates are read in.
+   */
+  async orderSettings(
+    tx: Tx,
+    storeId: string,
+  ): Promise<{ shippingFee: string; lowStockThreshold: number; timezone: string }> {
+    const store = await tx.store.findUniqueOrThrow({
+      where: { id: storeId },
+      select: { shippingFee: true, lowStockThreshold: true, timezone: true },
+    });
+    return { ...store, shippingFee: store.shippingFee.toFixed(2) };
   }
 
   /**

@@ -1,18 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import type { CartQuote, CartQuoteRequest, Checkout, OrderConfirmation } from '@orderflow/shared';
-import { isUniqueViolation } from '../../common/errors/api-error';
 import { TenantService } from '../../common/tenant/tenant.service';
 import type { Tx } from '../../common/tenant/with-tenant';
 import { type CartVariant, StorefrontService } from '../catalog/storefront.service';
 import { storeNotFound } from '../stores/stores.errors';
 import { StoresService } from '../stores/stores.service';
 import { changeReasons, quoteLines, toConfirmation } from './checkout-rules';
+import { allocateNumber, attachCustomer, createOnce, insertHistory, lineRows } from './order-writing';
 import { cartChanged, tooManyOrders } from './orders.errors';
 
 /** research.md R7: storefront orders one phone may send to a store in an hour. */
 const ORDERS_PER_PHONE_PER_HOUR = 3;
-
-const CHECKOUT_KEY_UNIQUE = 'orders_store_id_checkout_key_key';
 
 export interface PlacedOrder {
   /** `true` when this checkout key had already made the order (research.md R6). */
@@ -47,18 +45,15 @@ export class OrdersService {
    */
   async createFromStorefront(slug: string, input: Checkout): Promise<PlacedOrder> {
     const store = await this.resolve(slug);
-    try {
-      return await this.tenant.withTenant(store.id, (tx) => this.createIn(tx, store, input));
-    } catch (error) {
-      // Two sends with one key at the same moment: the second waited on the
-      // unique index and lost. Answer with the order the first one made.
-      if (!isUniqueViolation(error, CHECKOUT_KEY_UNIQUE)) throw error;
-      const existing = await this.tenant.withTenant(store.id, (tx) =>
-        this.findByKey(tx, store.id, input.checkoutKey),
-      );
-      if (!existing) throw error;
-      return { replayed: true, confirmation: existing };
-    }
+    return createOnce(
+      this.tenant,
+      store.id,
+      (tx) => this.createIn(tx, store, input),
+      async (tx) => {
+        const existing = await this.findByKey(tx, store.id, input.checkoutKey);
+        return existing ? { replayed: true, confirmation: existing } : null;
+      },
+    );
   }
 
   private async createIn(tx: Tx, store: PublicStore, input: Checkout): Promise<PlacedOrder> {
@@ -70,14 +65,10 @@ export class OrdersService {
     const reasons = changeReasons(quote, input);
     if (reasons.length > 0) throw cartChanged(reasons, quote);
 
-    // 2. One customer per phone in the store. The no-op update returns the
-    //    existing row, keeps its name, and locks it until commit (R5).
+    // 2. One customer per phone in the store. An existing customer keeps
+    //    their name, and the row stays locked until commit (R5).
     const { customer } = input;
-    const [{ id: customerId }] = await tx.$queryRaw<{ id: string }[]>`
-      INSERT INTO customers (store_id, full_name, phone_e164)
-      VALUES (${store.id}::uuid, ${customer.fullName}, ${customer.phone})
-      ON CONFLICT (store_id, phone_e164) DO UPDATE SET phone_e164 = EXCLUDED.phone_e164
-      RETURNING id`;
+    const customerId = (await attachCustomer(tx, store.id, customer.fullName, customer.phone, 'keepName'))!;
 
     // 3. The per-phone limit, exact under the row lock (R7).
     const [{ count }] = await tx.$queryRaw<{ count: number }[]>`
@@ -89,8 +80,7 @@ export class OrdersService {
     if (count >= ORDERS_PER_PHONE_PER_HOUR) throw tooManyOrders();
 
     // 4. The public number from the locked monthly counter (E-07).
-    const [{ number }] = await tx.$queryRaw<{ number: string }[]>`
-      SELECT allocate_order_number(${store.id}::uuid, now()) AS number`;
+    const number = await allocateNumber(tx, store.id);
 
     // 5. The order, its lines, and its creation history row (data-model.md).
     const order = await tx.order.create({
@@ -127,8 +117,6 @@ export class OrdersService {
       const variant = byId.get(line.variantId);
       if (!variant || line.lineTotal === null) throw new Error(`Line ${line.variantId} was not priced.`);
       return {
-        storeId: store.id,
-        orderId: order.id,
         variantId: variant.variantId,
         productName: variant.name,
         sku: variant.sku,
@@ -139,23 +127,13 @@ export class OrdersService {
         priceOverrideReason: null,
         quantity: line.quantity,
         lineTotal: line.lineTotal,
-        lineStatus: 'Open' as const,
       };
     });
-    await tx.orderItem.createMany({ data: lines });
+    await tx.orderItem.createMany({ data: lineRows(store.id, order.id, lines, new Date()) });
 
-    await tx.orderStatusHistory.create({
-      data: {
-        storeId: store.id,
-        orderId: order.id,
-        subject: 'Order',
-        subjectId: order.id,
-        field: 'status',
-        oldStatus: null,
-        newStatus: 'AwaitingConfirmation',
-        changedById: null,
-      },
-    });
+    await insertHistory(tx, store.id, order.id, null, [
+      { subject: 'Order', subjectId: order.id, field: 'status', oldStatus: null, newStatus: 'AwaitingConfirmation' },
+    ]);
 
     return {
       replayed: false,

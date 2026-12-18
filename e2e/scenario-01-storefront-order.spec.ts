@@ -5,8 +5,9 @@ import { registerAndConfirm, uniqueMerchant } from './support/accounts';
  * plan.md §17 scenario 1, the storefront half (specs/005-storefront-checkout
  * FR-037): a customer adds an in-stock pair, checks out as a guest in Arabic
  * with a local mobile number, and gets an order number in the store's format
- * that survives a reload, with the cart emptied. The admin half (the order in
- * the merchant's list) is week 6.
+ * that survives a reload, with the cart emptied. Then the admin half
+ * (specs/006-admin-orders FR-039): the merchant finds the order in the list
+ * and opens it with the snapshot the customer ordered.
  */
 test('a guest orders from the Arabic storefront and keeps the order number', async ({ page }) => {
   const merchant = uniqueMerchant();
@@ -63,4 +64,16 @@ test('a guest orders from the Arabic storefront and keeps the order number', asy
   // 5. The cart is empty.
   await expect(page.getByRole('link', { name: 'السلة، ٠ قطع' })).toBeVisible();
   await expect(page.getByTestId('cart-count')).toHaveCount(0);
+
+  // 6. The merchant sees it in the admin, awaiting confirmation, with the snapshot.
+  await page.goto('/orders');
+  await expect(page.getByRole('heading', { name: 'الطلبات' })).toBeVisible();
+  const row = page.getByRole('link', { name: shown ?? '' });
+  await expect(row).toBeVisible();
+  await expect(page.getByRole('table').getByText('بانتظار التأكيد')).toBeVisible();
+  await row.click();
+  await expect(page.getByRole('heading', { level: 1, name: shown ?? '' })).toBeVisible();
+  await expect(page.getByText('قميص كتان')).toBeVisible();
+  await expect(page.getByText('M / Black')).toBeVisible();
+  await expect(page.getByText('المتجر', { exact: true })).toBeVisible();
 });

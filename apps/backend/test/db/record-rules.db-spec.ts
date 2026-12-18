@@ -289,7 +289,7 @@ const accepted: Case[] = [
   [
     'a draft with no street and no customer',
     (f) => [
-      `UPDATE orders SET order_status = 'Draft', street = NULL, customer_id = NULL WHERE id = $1`,
+      `UPDATE orders SET order_status = 'Draft', missing_fields = ARRAY['street'], street = NULL, customer_id = NULL WHERE id = $1`,
       [f.orderId],
     ],
   ],

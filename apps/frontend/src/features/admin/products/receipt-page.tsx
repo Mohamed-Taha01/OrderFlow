@@ -24,7 +24,7 @@ import { errorCode, errorFields } from '@/lib/error-messages';
 import { formatNumber } from '@/lib/format';
 import { useUiStore } from '@/stores/ui-store';
 import { useGoodsReceipt } from './api';
-import { PageHeader } from './components/page-header';
+import { PageHeader } from '@/components/page-header';
 import { SectionCard } from './components/section-card';
 import { VariantPicker } from './components/variant-picker';
 import { productCodeMessage, productMessages } from './messages';

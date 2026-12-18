@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 /**
- * The top of a catalog screen: an optional link back, the title (the page's
+ * The top of an admin screen: an optional link back, the title (the page's
  * h1), a line under it, and actions at the end.
  */
 export function PageHeader({

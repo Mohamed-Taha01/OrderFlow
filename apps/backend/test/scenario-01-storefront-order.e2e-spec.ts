@@ -1,4 +1,4 @@
-import type { CartQuote, OrderConfirmation } from '@orderflow/shared';
+import type { CartQuote, OrderConfirmation, OrderDetail, OrderRow, Page } from '@orderflow/shared';
 import { ownerWithStore } from './support/accounts';
 import { bootApp, newAgent, type TestApp } from './support/app';
 import { checkoutBody, CUSTOMER, quoteBody, setShippingFee, stockSnapshot } from './support/checkout';
@@ -8,7 +8,8 @@ import { allKeys, createProduct } from './support/storefront';
  * plan.md §17 scenario 1, up to the stored order (specs/005-storefront-checkout
  * FR-033): a guest orders from the storefront; the phone is stored as `+20`,
  * the order has its public number and the variant snapshot, and no
- * reservation exists. The admin screen half is due in week 6.
+ * reservation exists. The admin half (specs/006-admin-orders FR-039): the
+ * order appears in the admin list and detail with its number and snapshot.
  */
 describe('Scenario 01: successful storefront order (e2e)', () => {
   let t: TestApp;
@@ -149,5 +150,51 @@ describe('Scenario 01: successful storefront order (e2e)', () => {
   it('charges no shipping when the store fee is zero', async () => {
     const { confirmation } = await order('0.00');
     expect(confirmation).toMatchObject({ subtotal: '900.00', shippingFee: '0.00', total: '900.00' });
+  });
+  it('appears in the admin list and detail with its number and the variant snapshot (specs/006 FR-039)', async () => {
+    const { owner, variantId, confirmation } = await order('50.00');
+    const { rows: skus } = await t.db.query<{ sku: string }>('SELECT sku FROM product_variants WHERE id = $1', [variantId]);
+    // The catalog changes after the order: the admin still sees the snapshot.
+    await t.db.query(`UPDATE products SET name = 'Renamed', base_price = 999 WHERE store_id = $1`, [owner.storeId]);
+
+    const page = (await owner.agent.get('/api/admin/orders').expect(200)).body as Page<OrderRow>;
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      orderNumber: confirmation.orderNumber,
+      source: 'Storefront',
+      orderStatus: 'AwaitingConfirmation',
+      badge: 'awaiting_confirmation',
+      customerPhone: '+201012345678',
+      total: '950.00',
+    });
+
+    const detail = (await owner.agent.get(`/api/admin/orders/${page.items[0].id}`).expect(200)).body as OrderDetail;
+    expect(detail).toMatchObject({
+      orderNumber: confirmation.orderNumber,
+      source: 'Storefront',
+      createdBy: null,
+      customer: { fullName: CUSTOMER.fullName, phone: '+201012345678', governorate: CUSTOMER.governorate },
+      subtotal: '900.00',
+      shippingFee: '50.00',
+      total: '950.00',
+      deposit: { status: 'NotRequested', amount: null },
+      collection: { status: 'Pending' },
+      shipments: [],
+    });
+    expect(detail.lines).toEqual([
+      expect.objectContaining({
+        variantId,
+        productName: 'قميص كتان',
+        sku: skus[0].sku,
+        size: 'M',
+        color: 'أسود',
+        unitPrice: '450.00',
+        quantity: 2,
+        lineStatus: 'Open',
+      }),
+    ]);
+    expect(detail.timeline[0]).toMatchObject({ event: 'created', actor: { kind: 'customer' }, to: 'AwaitingConfirmation' });
+    const { rows: reservations } = await t.db.query('SELECT 1 FROM inventory_reservations WHERE store_id = $1', [owner.storeId]);
+    expect(reservations).toEqual([]);
   });
 });

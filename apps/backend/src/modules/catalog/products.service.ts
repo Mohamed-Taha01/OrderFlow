@@ -121,12 +121,60 @@ export class ProductsService {
   }
 
   /** The receipt form's picker (research.md R13): up to 20 variants matching a SKU or a product name. */
-  async searchVariants(member: CurrentMember, q: string): Promise<VariantPick[]> {
+  /**
+   * For each variant of `variantIds` in the store, whatever its status: its
+   * photo (its color's first, else a general photo, else the product's
+   * first) and whether it is for sale now, a published variant of a
+   * published product (specs/006-admin-orders research.md R7).
+   */
+  async variantPhotos(
+    tx: Tx,
+    storeId: string,
+    variantIds: readonly string[],
+  ): Promise<Map<string, { imageUrl: string | null; forSale: boolean }>> {
+    if (variantIds.length === 0) return new Map();
+    const variants = await tx.productVariant.findMany({
+      where: { storeId, id: { in: [...new Set(variantIds)] } },
+      select: {
+        id: true,
+        color: true,
+        status: true,
+        product: {
+          select: {
+            status: true,
+            images: { select: { url: true, color: true, sortOrder: true, id: true } },
+          },
+        },
+      },
+    });
+    const key = (value: string) => value.toLowerCase();
+    return new Map(
+      variants.map((variant) => {
+        const images = [...variant.product.images].sort(
+          (a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id),
+        );
+        const own = variant.color
+          ? images.find((image) => image.color && key(image.color) === key(variant.color!))
+          : undefined;
+        const photo = own ?? images.find((image) => !image.color) ?? images[0];
+        return [
+          variant.id,
+          {
+            imageUrl: photo?.url ?? null,
+            forSale: variant.status === 'Published' && variant.product.status === 'Published',
+          },
+        ];
+      }),
+    );
+  }
+
+  async searchVariants(member: CurrentMember, q: string, forSale = false): Promise<VariantPick[]> {
     const pattern = escapeLike(q);
     return this.tenant.withTenant(member.storeId, async (tx) => {
       const variants = await tx.productVariant.findMany({
         where: {
           storeId: member.storeId,
+          ...(forSale ? { status: 'Published' as const, product: { status: 'Published' as const } } : {}),
           ...(q
             ? {
                 OR: [
