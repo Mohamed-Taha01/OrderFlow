@@ -6,6 +6,7 @@ import { checkoutBody, countRows, quoteBody } from './support/checkout';
 import { addImage, createCategory, createProduct } from './support/storefront';
 import { countAll, createBody, editBody, insertOrder, skuOf } from './support/admin-orders';
 import type { OrderDetail, OrderRow, Page } from '@orderflow/shared';
+import { handOver, packedOrder, shippingVariant } from './support/shipping';
 
 /**
  * plan.md §17 scenario 12, API half: an owner of store A cannot reach store
@@ -390,6 +391,54 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
         expect(foreignLine.body.code).toBe('line_not_found');
       }
       expect(await snapshot()).toEqual(before);
+    });
+
+    it("the week-10 routes on B's order, shipment, or line answer 404, and B's couriers never show under A (specs/010 FR-025)", async () => {
+      const a = await ownerWithStore(t);
+      const b = await ownerWithStore(t);
+      const vb = await shippingVariant(t, b.storeId);
+      const orderOfB = await packedOrder(t, b.agent, b.storeId, [
+        { variantId: vb, quantity: 1 },
+        { variantId: vb, quantity: 1 },
+      ], [0]);
+      const { shipmentId } = await handOver(b.agent, orderOfB.id, [{ orderItemId: orderOfB.lineIds[0], quantity: 1 }], {
+        courier: 'B private courier',
+        customerAgreementNote: 'ok',
+      });
+      const va = await shippingVariant(t, a.storeId);
+      const ownOrder = await insertOrder(t.db, a.storeId, { lines: [{ variantId: va, quantity: 1 }] });
+      const before = await countAll(t.db, b.storeId);
+
+      const view = await a.agent.get(`/api/admin/shipments/orders/${orderOfB.id}`).expect(404);
+      const unknownView = await a.agent.get(`/api/admin/shipments/orders/${randomUUID()}`).expect(404);
+      expect(view.body).toEqual(unknownView.body);
+      await a.agent
+        .post(`/api/admin/shipments/orders/${orderOfB.id}`)
+        .send({ courier: 'x', lines: [{ orderItemId: orderOfB.lineIds[1], quantity: 1 }], customerAgreementNote: 'x' })
+        .expect(404);
+      const status = await a.agent.post(`/api/admin/shipments/${shipmentId}/status`).send({ status: 'Delivered' }).expect(404);
+      const unknownStatus = await a.agent
+        .post(`/api/admin/shipments/${randomUUID()}/status`)
+        .send({ status: 'Delivered' })
+        .expect(404);
+      expect(status.body).toEqual(unknownStatus.body);
+
+      const cancel = await a.agent
+        .post(`/api/admin/orders/${orderOfB.id}/lines/${orderOfB.lineIds[1]}/cancel`)
+        .send({ reason: 'not mine' })
+        .expect(404);
+      expect(cancel.body.code).toBe('order_not_found');
+      const foreignLine = await a.agent
+        .post(`/api/admin/orders/${ownOrder.id}/lines/${orderOfB.lineIds[1]}/cancel`)
+        .send({ reason: 'not mine' })
+        .expect(404);
+      expect(foreignLine.body.code).toBe('line_not_found');
+
+      const couriers = await a.agent.get('/api/admin/shipments/couriers').expect(200);
+      expect(couriers.body.items).not.toContain('B private courier');
+      expect(await countAll(t.db, b.storeId)).toEqual(before);
+      const { rows } = await t.db.query('SELECT status, cancellation_requested FROM shipments WHERE id = $1', [shipmentId]);
+      expect(rows[0]).toEqual({ status: 'HandedOver', cancellation_requested: false });
     });
 
     it("B's customer phone looks like a new customer under A (US6)", async () => {

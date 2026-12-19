@@ -3,16 +3,17 @@ import type { PoolClient } from 'pg';
 /**
  * The actions the plan.md §17 scenarios perform (research.md R7, plan.md E-06).
  *
- * Weeks 7, 8, and 9 are wired to the real database functions
- * (specs/007-order-confirmation, specs/008-ready-list-picking, and
- * specs/009-fulfillment-close contracts/database.md). Each runs inside a
- * savepoint, so a refused repeat (scenario 2's second confirmation, scenario
- * 5's second cancellation) does not abort the surrounding test transaction.
+ * Every helper is wired to the real database functions of weeks 7–10
+ * (specs/007-order-confirmation, specs/008-ready-list-picking,
+ * specs/009-fulfillment-close, and specs/010-shipping-tracking
+ * contracts/database.md). Each runs inside a savepoint, so a refused repeat
+ * (scenario 2's second confirmation, scenario 5's second cancellation, scenario
+ * 9's cancel after delivery) does not abort the surrounding test transaction.
  * They pass no `expectedUpdatedAt`: the state checks decide (research.md R12).
  *
- * The rest still throw until their week (10). In the due week, replace
- * the body with a call to the real operation and remove `.skip` from the
- * scenario. The scenario's expectations do not change.
+ * Creating a shipment and handing it over are one database action
+ * (specs/010-shipping-tracking research.md R2, E-21): `createShipment` performs
+ * it and `handOver` checks its result. The scenario expectations are unchanged.
  */
 
 export type ShipmentStatusUpdate = 'Delivered' | 'Failed';
@@ -22,22 +23,27 @@ export interface ShipmentLine {
   quantity: number;
 }
 
-function notYet(week: number, name: string, ...args: unknown[]): never {
-  throw new Error(
-    `${name} is not implemented until week ${week} (${args.length} arguments)`,
-  );
-}
-
 /** One statement in a savepoint: a failure rolls back only itself. */
 async function call(
   client: PoolClient,
   sql: string,
   params: unknown[],
 ): Promise<void> {
+  await query(client, sql, params);
+}
+
+/** As `call`, returning the first column of the first row. */
+async function query<T = unknown>(
+  client: PoolClient,
+  sql: string,
+  params: unknown[],
+): Promise<T> {
   await client.query('SAVEPOINT operation');
   try {
-    await client.query(sql, params);
+    const { rows } = await client.query(sql, params);
     await client.query('RELEASE SAVEPOINT operation');
+    const first = rows[0] as Record<string, unknown> | undefined;
+    return (first ? Object.values(first)[0] : undefined) as T;
   } catch (error) {
     await client.query('ROLLBACK TO SAVEPOINT operation');
     throw error;
@@ -141,12 +147,25 @@ export function packLine(
   return call(client, 'SELECT pack_line($1, $2)', [orderItemId, actorId]);
 }
 
-/** Week 9: review, then pack, one line. */
+/**
+ * Weeks 8–9: make one line ready to ship. Pick it in full when it has no
+ * "picked" record yet (week 9's review needs one), then review and pack it.
+ */
 export async function reviewAndPackLine(
   client: PoolClient,
   actorId: string,
   orderItemId: string,
 ): Promise<void> {
+  const { rows } = await client.query<{ quantity: number; picked: boolean }>(
+    `SELECT l.quantity,
+            EXISTS (SELECT 1 FROM picking_records p
+                     WHERE p.order_item_id = l.id AND p.status = 'Picked') AS picked
+       FROM order_items l WHERE l.id = $1`,
+    [orderItemId],
+  );
+  if (rows[0] && !rows[0].picked) {
+    await recordPick(client, actorId, orderItemId, rows[0].quantity);
+  }
   await reviewLine(client, actorId, orderItemId);
   await packLine(client, actorId, orderItemId);
 }
@@ -197,23 +216,60 @@ export function resolveHeldLine(
   }
 }
 
-/** Week 10: create a shipment, with customer agreement when lines stay behind. */
+/** Week 10: create a shipment and hand it to the courier (research.md R2). */
+export function handOverShipment(
+  client: PoolClient,
+  actorId: string,
+  orderId: string,
+  shipment: {
+    courier: string;
+    trackingNumber?: string | null;
+    lines: ShipmentLine[];
+    customerAgreementNote?: string | null;
+  },
+): Promise<string> {
+  return query<{ shipmentId: string }>(
+    client,
+    'SELECT hand_over_shipment($1, $2, $3, $4, $5::jsonb, $6, NULL)',
+    [
+      orderId,
+      actorId,
+      shipment.courier,
+      shipment.trackingNumber ?? null,
+      JSON.stringify(shipment.lines),
+      shipment.customerAgreementNote ?? null,
+    ],
+  ).then((result) => result.shipmentId);
+}
+
+/** Week 10: the scenarios' shipment, with a fixed courier; handed over at once. */
 export function createShipment(
   client: PoolClient,
   actorId: string,
   orderId: string,
   shipment: { lines: ShipmentLine[]; customerAgreementNote?: string },
 ): Promise<string> {
-  return notYet(10, 'createShipment', client, actorId, orderId, shipment);
+  return handOverShipment(client, actorId, orderId, {
+    courier: 'Scenario courier',
+    ...shipment,
+  });
 }
 
-/** Week 10: hand the shipment to the courier. */
-export function handOver(
+/** Week 10: the handover happened with `createShipment`; check it. */
+export async function handOver(
   client: PoolClient,
-  actorId: string,
+  _actorId: string,
   shipmentId: string,
 ): Promise<void> {
-  return notYet(10, 'handOver', client, actorId, shipmentId);
+  const { rows } = await client.query<{ status: string }>(
+    'SELECT status FROM shipments WHERE id = $1',
+    [shipmentId],
+  );
+  if (rows[0]?.status !== 'HandedOver') {
+    throw new Error(
+      `shipment ${shipmentId} is ${rows[0]?.status ?? 'missing'}, not HandedOver`,
+    );
+  }
 }
 
 /** Week 10: mark a shipment delivered or failed. */
@@ -223,5 +279,29 @@ export function setShipmentStatus(
   shipmentId: string,
   status: ShipmentStatusUpdate,
 ): Promise<void> {
-  return notYet(10, 'setShipmentStatus', client, actorId, shipmentId, status);
+  return call(client, 'SELECT set_shipment_status($1, $2, $3, NULL)', [
+    shipmentId,
+    actorId,
+    status,
+  ]);
+}
+
+/** Week 10: cancel one unshipped line under orders.cancel (E-21). */
+export function cancelLine(
+  client: PoolClient,
+  actorId: string,
+  orderItemId: string,
+  args: {
+    reason: string;
+    disposition?: 'ReturnedManually' | 'Kept' | 'MovedToNewOrder' | null;
+    dispositionNote?: string | null;
+  },
+): Promise<void> {
+  return call(client, 'SELECT cancel_line($1, $2, $3, $4, $5)', [
+    orderItemId,
+    actorId,
+    args.reason,
+    args.disposition ?? null,
+    args.dispositionNote ?? null,
+  ]);
 }

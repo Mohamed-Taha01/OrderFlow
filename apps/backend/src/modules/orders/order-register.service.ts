@@ -17,7 +17,9 @@ import {
   type OrderStatus,
   type Page,
   type ReadyOrderRow,
+  lineCancellable,
   type ShipmentStatus,
+  type ShipmentView,
   staffBadge,
 } from '@orderflow/shared';
 import type { CurrentMember } from '../../common/auth/current-member';
@@ -227,11 +229,8 @@ export class OrderRegisterService {
       where: { storeId_id: { storeId, id } },
       include: {
         items: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
-        // A shipment starts at courier handover (week 9).
-        shipments: {
-          select: { id: true, status: true, handedOverAt: true },
-          orderBy: { handedOverAt: 'asc' },
-        },
+        // A shipment starts at courier handover (week 10).
+        shipments: { select: { status: true } },
         statusHistory: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
         contactAttempts: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
       },
@@ -291,6 +290,7 @@ export class OrderRegisterService {
     ].filter((userId): userId is string => userId !== null);
     const emails = await this.members.emailsOf(tx, authors);
     const money = (value: Prisma.Decimal) => value.toFixed(2);
+    const shipments = await this.shipmentsIn(tx, storeId, order.id);
 
     return {
       id: order.id,
@@ -339,6 +339,7 @@ export class OrderRegisterService {
             : null,
         reviewed: item.reviewedAt !== null,
         packed: item.packedAt !== null,
+        cancellable: lineCancellable(order.orderStatus, item.lineStatus),
       })),
       subtotal: money(order.subtotal),
       shippingFee: money(order.shippingFee),
@@ -357,12 +358,9 @@ export class OrderRegisterService {
       },
       contact: contactOf(order.contactAttempts, emails),
       collection: { status: order.collectionStatus },
-      shipments: order.shipments.map((shipment) => ({
-        id: shipment.id,
-        status: shipment.status,
-        createdAt: shipment.handedOverAt.toISOString(),
-      })),
-      hasShipment: order.shipments.length > 0,
+      shipments,
+      hasShipment: shipments.length > 0,
+      hasDeliveredShipment: shipments.some((shipment) => shipment.status === 'Delivered'),
       preparation:
         order.preparationStartedById && order.preparationStartedAt
           ? {
@@ -383,6 +381,133 @@ export class OrderRegisterService {
         order.orderStatus === 'Draft' ||
         order.orderStatus === 'AwaitingConfirmation',
     };
+  }
+
+  /**
+   * The order's shipments with their courier records, oldest first
+   * (specs/010-shipping-tracking contracts/shared.md § ShipmentView). The
+   * `shipments` module reads them here, so `orders` never imports it
+   * (research.md R10).
+   */
+  async shipmentsIn(tx: Tx, storeId: string, orderId: string): Promise<ShipmentView[]> {
+    const order = await tx.order.findUnique({
+      where: { storeId_id: { storeId, id: orderId } },
+      select: {
+        customerName: true,
+        customerPhone: true,
+        governorate: true,
+        area: true,
+        street: true,
+        landmark: true,
+        shipments: {
+          orderBy: [{ handedOverAt: 'asc' }, { id: 'asc' }],
+          include: {
+            items: {
+              include: {
+                orderItem: { select: { productName: true, sku: true, size: true, color: true, createdAt: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!order) return [];
+
+    const emails = await this.members.emailsOf(
+      tx,
+      order.shipments.flatMap((shipment) =>
+        [shipment.handedOverById, shipment.statusUpdatedById, shipment.customerAgreedById].filter(
+          (userId): userId is string => userId !== null,
+        ),
+      ),
+    );
+    const email = (userId: string) => ({ email: emails.get(userId) ?? '' });
+    const recipient = {
+      recipientName: order.customerName,
+      phone: order.customerPhone,
+      governorate: order.governorate,
+      area: order.area,
+      street: order.street,
+      landmark: order.landmark,
+    };
+
+    return order.shipments.map((shipment) => ({
+      id: shipment.id,
+      status: shipment.status,
+      courier: shipment.shippingCompany,
+      trackingNumber: shipment.trackingNumber,
+      handedOverBy: email(shipment.handedOverById),
+      handedOverAt: shipment.handedOverAt.toISOString(),
+      statusUpdatedBy: shipment.statusUpdatedById ? email(shipment.statusUpdatedById) : null,
+      statusUpdatedAt: shipment.statusUpdatedAt?.toISOString() ?? null,
+      customerAgreement:
+        shipment.customerAgreedById && shipment.customerAgreedAt && shipment.customerAgreementNote
+          ? {
+              by: email(shipment.customerAgreedById),
+              at: shipment.customerAgreedAt.toISOString(),
+              note: shipment.customerAgreementNote,
+            }
+          : null,
+      cancellationRequested: shipment.cancellationRequested,
+      recipient,
+      lines: [...shipment.items]
+        .sort(
+          (a, b) =>
+            a.orderItem.createdAt.getTime() - b.orderItem.createdAt.getTime() ||
+            a.orderItemId.localeCompare(b.orderItemId),
+        )
+        .map((item) => ({
+          orderItemId: item.orderItemId,
+          productName: item.orderItem.productName,
+          sku: item.orderItem.sku,
+          size: item.orderItem.size,
+          color: item.orderItem.color,
+          quantity: item.quantity,
+        })),
+    }));
+  }
+
+  /**
+   * What customer tracking needs of one order, by its public number, or null
+   * (specs/010-shipping-tracking research.md R11, R13). Nothing else of the
+   * order is read: no staff, note, area, street, or landmark.
+   */
+  async findForTracking(tx: Tx, storeId: string, orderNumber: string) {
+    return tx.order.findUnique({
+      where: { storeId_orderNumber: { storeId, orderNumber } },
+      select: {
+        orderNumber: true,
+        createdAt: true,
+        orderStatus: true,
+        depositStatus: true,
+        depositAmount: true,
+        total: true,
+        balanceDue: true,
+        governorate: true,
+        customerPhone: true,
+        items: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            productName: true,
+            size: true,
+            color: true,
+            quantity: true,
+            unitPrice: true,
+            lineStatus: true,
+          },
+        },
+        shipments: {
+          orderBy: [{ handedOverAt: 'asc' }, { id: 'asc' }],
+          select: {
+            status: true,
+            shippingCompany: true,
+            trackingNumber: true,
+            items: { select: { orderItemId: true } },
+          },
+        },
+      },
+    });
   }
 
   /** The store's customer for a phone, with their order count (FR-023). No id leaves. */
@@ -513,6 +638,23 @@ function timeline(
       } else {
         event = ORDER_PARTS[row.field];
       }
+    } else if (row.subject === 'Shipment') {
+      // Week 10 (specs/010-shipping-tracking research.md R15): the handover
+      // opens its transaction; a delivery or failure precedes the order move
+      // it causes; the cancellation flag follows the cancellation.
+      if (row.field === 'cancellation_requested') {
+        event = 'cancellation_requested';
+        rank = 4;
+      } else if (row.oldStatus === null) {
+        event = 'handed_over';
+        rank = 1.5;
+      } else if (row.newStatus === 'Delivered') {
+        event = 'shipment_delivered';
+        rank = 2.5;
+      } else if (row.newStatus === 'Failed') {
+        event = 'shipment_failed';
+        rank = 2.5;
+      }
     } else if (row.subject === 'Reservation') {
       rank = 2;
       lineId = reservationLines.get(row.subjectId) ?? null;
@@ -545,13 +687,15 @@ function timeline(
             ? 'line_added'
             : row.newStatus === 'Held'
               ? 'line_held'
+              : row.newStatus === 'Shipped'
+                ? 'line_shipped'
               : row.newStatus === 'Cancelled' &&
                   row.reason === 'removed_before_confirmation'
                 ? 'line_removed'
                 : 'status_changed';
       }
     }
-    // Shipment rows and consumed reservations arrive with week 10.
+    // A consumed reservation has no entry of its own: `line_shipped` tells it.
     if (!event) return;
     entries.push({
       rank,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { egyptianPhoneSchema, normalizeEgyptianPhone } from './phone';
+import { egyptianPhoneSchema, maskPhone, normalizeEgyptianPhone } from './phone';
 
 describe('normalizeEgyptianPhone', () => {
   it.each([
@@ -39,5 +39,15 @@ describe('egyptianPhoneSchema', () => {
     if (!result.success) {
       expect(result.error.issues[0]?.message).toBe('invalid_phone');
     }
+  });
+});
+
+describe('maskPhone', () => {
+  it('keeps the country code, two national digits, and the last three', () => {
+    expect(maskPhone('+201012345678')).toBe('+20 10•• ••• 678');
+  });
+
+  it('masks anything that is not a +20 mobile fully', () => {
+    expect(maskPhone('+441234567890')).toBe('•••');
   });
 });

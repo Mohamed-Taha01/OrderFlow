@@ -18,6 +18,7 @@ const row = (extra: Partial<InProgressOrderRow> = {}): InProgressOrderRow => ({
   toPick: 0,
   toReview: 2,
   toPack: 1,
+  toShip: 0,
   openCases: 1,
   ...extra,
 });

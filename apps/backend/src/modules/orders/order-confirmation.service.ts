@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import type {
+  CancelLineBody,
   CancelOrderBody,
   ContactAttemptBody,
   OrderActionBody,
@@ -10,6 +11,7 @@ import type {
 } from '@orderflow/shared';
 import type { CurrentMember } from '../../common/auth/current-member';
 import { PermissionDenialService } from '../../common/auth/permission-denial.service';
+import { ApiError } from '../../common/errors/api-error';
 import { TenantService } from '../../common/tenant/tenant.service';
 import type { Tx } from '../../common/tenant/with-tenant';
 import { Prisma } from '../../generated/prisma/client';
@@ -20,8 +22,11 @@ import { orderNotFound, orderStale } from './orders.errors';
 /** What every week-7 function returns (contracts/database.md § Common behaviour). */
 interface FunctionResult {
   outcome: OrderActionOutcome;
-  lines: ReservationProblemLine[];
+  /** Absent from `cancel_line`, which never reserves. */
+  lines?: ReservationProblemLine[];
 }
+
+const lineNotOnOrder = () => new ApiError(HttpStatus.NOT_FOUND, 'line_not_found', 'This line is not on the order.');
 
 /**
  * Confirmation, deposit, reservation, and cancellation
@@ -110,6 +115,26 @@ export class OrderConfirmationService {
   }
 
   /**
+   * Cancel one unshipped line of a `Ready` or `InFulfillment` order
+   * (specs/010-shipping-tracking E-21). Its reservation is released; the last
+   * line cancels the order, or settles it when something already shipped.
+   * A disposition of a received deposit also needs `orders.deposit`.
+   */
+  async cancelLine(member: CurrentMember, id: string, lineId: string, body: CancelLineBody): Promise<OrderActionResult> {
+    if (body.disposition) await this.denials.require(member, 'orders.deposit');
+    return this.run(
+      member,
+      id,
+      undefined,
+      () => Prisma.sql`SELECT cancel_line(
+        ${lineId}::uuid, ${member.userId}::uuid, ${body.reason}, ${body.disposition}::deposit_disposition,
+        ${body.dispositionNote}) AS result`,
+      undefined,
+      lineId,
+    );
+  }
+
+  /**
    * Runs one function in the store's transaction and reads the detail it
    * leaves. A refusal rolls everything back; `order_stale` answers with the
    * current order, read afresh (research.md R12).
@@ -117,16 +142,23 @@ export class OrderConfirmationService {
   private async run(
     member: CurrentMember,
     id: string,
-    expectedUpdatedAt: string,
-    statement: (at: Date) => Prisma.Sql,
+    expectedUpdatedAt: string | undefined,
+    statement: (at: Date | null) => Prisma.Sql,
     amountField?: string,
+    lineId?: string,
   ): Promise<OrderActionResult> {
     try {
       return await this.tenant.withTenant(member.storeId, async (tx: Tx) => {
-        const [{ result }] = await tx.$queryRaw<{ result: FunctionResult }[]>(statement(new Date(expectedUpdatedAt)));
+        if (lineId) {
+          const before = await this.register.detailIn(tx, member.storeId, id);
+          if (!before) throw orderNotFound();
+          if (!before.lines.some((line) => line.id === lineId)) throw lineNotOnOrder();
+        }
+        const at = expectedUpdatedAt ? new Date(expectedUpdatedAt) : null;
+        const [{ result }] = await tx.$queryRaw<{ result: FunctionResult }[]>(statement(at));
         const order = await this.register.detailIn(tx, member.storeId, id);
         if (!order) throw orderNotFound();
-        return { outcome: result.outcome, lines: result.lines, order };
+        return { outcome: result.outcome, lines: result.lines ?? [], order };
       });
     } catch (error) {
       if (isOrderStale(error)) {

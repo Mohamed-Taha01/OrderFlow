@@ -92,6 +92,7 @@ function InProgressRow({ order }: { order: InProgressOrderRow }) {
       [order.toPick, t.inProgress.steps.toPick],
       [order.toReview, t.inProgress.steps.toReview],
       [order.toPack, t.inProgress.steps.toPack],
+      [order.toShip, t.inProgress.steps.toShip],
     ] as const
   ).filter(([count]) => count > 0);
 

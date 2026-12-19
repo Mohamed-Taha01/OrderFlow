@@ -139,6 +139,12 @@ function StoreFooter({ store, slug, home, t, year }: { store: PublicStore; slug:
                 <ChevronLeftIcon className="size-4 text-muted-foreground sm:hidden ltr:rotate-180" aria-hidden />
               </Link>
             </li>
+            <li>
+              <Link to={storePath(home, 'track')} className={link}>
+                {t.trackOrder}
+                <ChevronLeftIcon className="size-4 text-muted-foreground sm:hidden ltr:rotate-180" aria-hidden />
+              </Link>
+            </li>
           </ul>
         </nav>
         <div className="grid content-start gap-3">

@@ -43,7 +43,7 @@ async function fixture(client: PoolClient): Promise<Fixture> {
   );
   const shipmentItem = await client.query<{ id: string }>(
     `INSERT INTO shipment_items (store_id, shipment_id, order_item_id, quantity)
-     VALUES ($1, $2, $3, 1) RETURNING id`,
+     VALUES ($1, $2, $3, 2) RETURNING id`,
     [store.id, shipment.rows[0].id, itemId],
   );
   const picking = await client.query<{ id: string }>(
@@ -246,8 +246,10 @@ const rejected: Case[] = [
   [
     'shipment agreement is half recorded',
     (f) => [
-      `UPDATE shipments SET customer_agreed_by = $2 WHERE id = $1`,
-      [f.shipmentId, f.userId],
+      // A second shipment: week 10 freezes a recorded handover (shipments_record_rules).
+      `INSERT INTO shipments (store_id, order_id, shipping_company, handed_over_by, customer_agreed_by)
+       VALUES ($1, $2, 'Bosta', $3, $3)`,
+      [f.storeId, f.orderId, f.userId],
     ],
   ],
   [
@@ -317,8 +319,10 @@ const accepted: Case[] = [
   [
     'a fully recorded shipment agreement',
     (f) => [
-      `UPDATE shipments SET customer_agreed_by = $2, customer_agreed_at = now(), customer_agreement_note = 'ok by phone' WHERE id = $1`,
-      [f.shipmentId, f.userId],
+      `INSERT INTO shipments (store_id, order_id, shipping_company, handed_over_by,
+                              customer_agreed_by, customer_agreed_at, customer_agreement_note)
+       VALUES ($1, $2, 'Bosta', $3, $3, now(), 'ok by phone')`,
+      [f.storeId, f.orderId, f.userId],
     ],
   ],
 ];

@@ -17,8 +17,8 @@ import {
 } from './support/operations';
 import { orderRow } from './support/reads';
 
-/** plan.md §17 scenario 9. Pending until shipments exist (week 10). */
-describe.skip('Scenario 09: handover, then cancellation before receipt (due week 10)', () => {
+/** plan.md §17 scenario 9, closed in week 10 (specs/010-shipping-tracking). */
+describe('Scenario 09: handover, then cancellation before receipt', () => {
   afterAll(closePool);
 
   async function handedOverOrder(

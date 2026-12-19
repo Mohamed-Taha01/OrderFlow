@@ -3,6 +3,7 @@ import type TestAgent from 'supertest/lib/agent';
 import { employeeOf, ownerWithStore } from './support/accounts';
 import { countAll, detailOf, editBody, insertOrder } from './support/admin-orders';
 import { bootApp, type TestApp } from './support/app';
+import { handOver, packedOrder, shipmentStatusRequest } from './support/shipping';
 import { createProduct } from './support/storefront';
 
 /**
@@ -405,6 +406,96 @@ describe('Order confirmation (e2e)', () => {
       expect(result.order.timeline.find((entry) => entry.event === 'status_changed' && entry.to === 'Cancelled'))
         .toMatchObject({ reason: 'customer_refused' });
       expect(await stock(v)).toEqual({ physical: 2, reserved: 0 });
+    });
+  });
+
+  describe('cancellation until delivery (specs/010-shipping-tracking US4)', () => {
+    const cancelLine = (agent: TestAgent, id: string, lineId: string, body: Record<string, unknown>) =>
+      agent.post(`/api/admin/orders/${id}/lines/${lineId}/cancel`).send(body);
+
+    it('cancels after handover without restocking, and refuses once a shipment is delivered', async () => {
+      const v = await variant(3);
+      const shipped = await packedOrder(t, owner.agent, owner.storeId, [{ variantId: v, quantity: 1 }]);
+      const { shipmentId } = await handOver(owner.agent, shipped.id, [{ orderItemId: shipped.lineIds[0], quantity: 1 }]);
+      expect(await stock(v)).toEqual({ physical: 2, reserved: 0 });
+
+      const response = await act(moderator.agent, shipped.id, '/cancel', { reason: 'العميل لغى' });
+      expect(response.status).toBe(200);
+      const result = response.body as OrderActionResult;
+      expect(result.order.orderStatus).toBe('Cancelled');
+      expect(result.order.lines.map((line) => line.lineStatus)).toEqual(['Shipped']);
+      expect(result.order.shipments[0]).toMatchObject({ id: shipmentId, cancellationRequested: true });
+      expect(await stock(v)).toEqual({ physical: 2, reserved: 0 });
+
+      const delivered = await packedOrder(t, owner.agent, owner.storeId, [{ variantId: v, quantity: 1 }]);
+      const second = await handOver(owner.agent, delivered.id, [{ orderItemId: delivered.lineIds[0], quantity: 1 }]);
+      await shipmentStatusRequest(owner.agent, second.shipmentId, 'Delivered').expect(200);
+      const refused = await act(moderator.agent, delivered.id, '/cancel', { reason: 'late' });
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('order_delivered');
+    });
+
+    it('cancels one unshipped line, and the last one settles the order after a shipment', async () => {
+      const v = await variant(10);
+      const o = await packedOrder(t, owner.agent, owner.storeId, [
+        { variantId: v, quantity: 2 },
+        { variantId: v, quantity: 1 },
+      ], [0]);
+      expect((await detailOf(moderator.agent, o.id)).lines.map((line) => line.cancellable)).toEqual([true, true]);
+      await handOver(owner.agent, o.id, [{ orderItemId: o.lineIds[0], quantity: 2 }], { customerAgreementNote: 'موافق' });
+      expect(await stock(v)).toEqual({ physical: 8, reserved: 1 });
+
+      const response = await cancelLine(moderator.agent, o.id, o.lineIds[1], { reason: 'نفد' });
+      expect(response.status).toBe(200);
+      const result = response.body as OrderActionResult;
+      expect(result.outcome).toBe('line_cancelled');
+      expect(result.order.orderStatus).toBe('OutForDelivery');
+      expect(result.order.lines.map((line) => [line.lineStatus, line.cancellable])).toEqual([
+        ['Shipped', false],
+        ['Cancelled', false],
+      ]);
+      expect(await stock(v)).toEqual({ physical: 8, reserved: 0 });
+
+      const again = await cancelLine(moderator.agent, o.id, o.lineIds[1], { reason: 'x' });
+      expect(again.status).toBe(409);
+      expect(again.body.code).toBe('line_cancel_not_allowed');
+    });
+
+    it('answers 400 without a reason, 404 for a line of another order, and 403 without the boxes', async () => {
+      const v = await variant(5);
+      const id = await order([
+        { variantId: v, quantity: 1 },
+        { variantId: v, quantity: 1 },
+      ]);
+      await ok(moderator.agent, id, '/contact-attempts', {
+        result: 'Confirmed',
+        deposit: { amount: '100', channel: 'Cash' },
+      });
+      await ok(moderator.agent, id, '/deposit/receive');
+      const [first] = (await detailOf(moderator.agent, id)).lines.map((line) => line.id);
+
+      const blank = await cancelLine(moderator.agent, id, first, { reason: '  ' });
+      expect(blank.status).toBe(400);
+      expect(blank.body.code).toBe('invalid_input');
+
+      const otherId = await order([{ variantId: v, quantity: 1 }]);
+      const foreign = await cancelLine(moderator.agent, otherId, first, { reason: 'x' });
+      expect(foreign.status).toBe(404);
+      expect(foreign.body.code).toBe('line_not_found');
+
+      const clerk = await employeeOf(t, owner, ['orders.confirm']);
+      expect((await cancelLine(clerk.agent, id, first, { reason: 'x' })).status).toBe(403);
+      expect(await denials(clerk.userId, 'orders.cancel')).toBe(1);
+
+      const canceller = await employeeOf(t, owner, ['orders.cancel']);
+      const denied = await cancelLine(canceller.agent, id, first, { reason: 'x', disposition: 'Kept' });
+      expect(denied.status).toBe(403);
+      expect(await denials(canceller.userId, 'orders.deposit')).toBe(1);
+
+      const done = await cancelLine(canceller.agent, id, first, { reason: 'x' });
+      expect(done.status).toBe(200);
+      expect((done.body as OrderActionResult).order.orderStatus).toBe('Ready');
+      expect(await stock(v)).toEqual({ physical: 5, reserved: 1 });
     });
   });
 });

@@ -86,6 +86,18 @@ describe('StorefrontLayout', () => {
     expect(screen.getByTestId('cart-count')).toHaveTextContent('٣')
   })
 
+  it("links to this store's order tracking from the footer (specs/010-shipping-tracking)", async () => {
+    store(200, runx)
+    renderPage(
+      <StorefrontLayout slug="runx" home="/s/runx">
+        <p>page</p>
+      </StorefrontLayout>,
+      { path: '/s/runx' },
+    )
+    const footer = await screen.findByRole('contentinfo')
+    expect(within(footer).getByRole('link', { name: /تتبع طلبك/ })).toHaveAttribute('href', '/s/runx/track')
+  })
+
   it('shows no count on an empty cart', async () => {
     store(200, runx)
     renderPage(

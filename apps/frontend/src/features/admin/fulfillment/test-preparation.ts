@@ -32,6 +32,7 @@ export const line = (extra: Partial<OrderLineView> = {}): OrderLineView => ({
   available: null,
   reviewed: false,
   packed: false,
+  cancellable: false,
   ...extra,
 });
 
@@ -72,6 +73,7 @@ export const order = (extra: Partial<OrderDetail> = {}): OrderDetail => ({
   collection: { status: 'Pending' },
   shipments: [],
   hasShipment: false,
+  hasDeliveredShipment: false,
   preparation: { by: { id: ME, email: 'me@example.com' }, since: AT },
   timeline: [],
   editable: false,

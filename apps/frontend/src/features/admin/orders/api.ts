@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type {
+  CancelLineInput,
   CancelOrderInput,
   ContactAttemptInput,
   CreateManualOrderInput,
@@ -225,5 +226,12 @@ export function useReceiveDeposit(id: string) {
 export function useCancelOrder(id: string) {
   return useOrderAction(id, (input: CancelOrderInput) =>
     api.post<OrderActionResult>(path(id, 'cancel'), input),
+  );
+}
+
+/** One unshipped line (specs/010-shipping-tracking E-21). */
+export function useCancelLine(id: string) {
+  return useOrderAction(id, ({ lineId, ...input }: CancelLineInput & { lineId: string }) =>
+    api.post<OrderActionResult>(path(id, `lines/${lineId}/cancel`), input),
   );
 }

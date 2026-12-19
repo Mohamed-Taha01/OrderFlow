@@ -16,6 +16,10 @@ const CheckoutPage = lazy(() =>
 const OrderPlacedPage = lazy(() =>
   import('@/features/storefront/checkout/order-placed-page').then((m) => ({ default: m.OrderPlacedPage })),
 )
+// Order tracking (specs/010-shipping-tracking).
+const TrackingPage = lazy(() =>
+  import('@/features/storefront/tracking/tracking-page').then((m) => ({ default: m.TrackingPage })),
+)
 
 function Lazy({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageLoading />}>{children}</Suspense>
@@ -38,7 +42,8 @@ function Product({ slug, home }: { slug: string; home: string }) {
  * (specs/004-storefront research.md R13). The slug only picks the store to
  * show (FR-003). Under the base path: `/` the grid, `/p/:productId` a
  * product, `/cart`, `/checkout`, and `/order-placed` the checkout
- * (specs/005-storefront-checkout), anything else "page not found".
+ * (specs/005-storefront-checkout), `/track` order tracking
+ * (specs/010-shipping-tracking), anything else "page not found".
  */
 export default function StorefrontRoutes({ slug, basePath }: { slug: string; basePath: string }) {
   const prefix = basePath === '/' ? '' : basePath
@@ -51,6 +56,7 @@ export default function StorefrontRoutes({ slug, basePath }: { slug: string; bas
         <Route path={`${prefix}/cart`} element={<Lazy><CartPage slug={slug} home={home} /></Lazy>} />
         <Route path={`${prefix}/checkout`} element={<Lazy><CheckoutPage slug={slug} home={home} /></Lazy>} />
         <Route path={`${prefix}/order-placed`} element={<Lazy><OrderPlacedPage slug={slug} home={home} /></Lazy>} />
+        <Route path={`${prefix}/track`} element={<Lazy><TrackingPage slug={slug} home={home} /></Lazy>} />
         <Route path="*" element={<PageNotFound home={home} />} />
       </Routes>
     </StorefrontLayout>

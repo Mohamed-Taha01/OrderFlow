@@ -17,6 +17,7 @@ import { fulfillmentMessages } from '@/features/admin/fulfillment/messages'
 import { InProgressPage } from '@/features/admin/fulfillment/in-progress-page'
 import { PreparationPage } from '@/features/admin/fulfillment/preparation-page'
 import { ReadyListPage } from '@/features/admin/fulfillment/ready-list-page'
+import { ShippingPage } from '@/features/admin/shipments/shipping-page'
 import { orderMessages } from '@/features/admin/orders/messages'
 import { OrderDetailPage } from '@/features/admin/orders/order-detail-page'
 import { EditOrderPage, NewOrderPage } from '@/features/admin/orders/order-form-page'
@@ -154,6 +155,18 @@ function Preparation() {
   return <PreparationPage me={me} permissions={permissions.permissions} />
 }
 
+/**
+ * The shipping page opens with either shipping key (specs/010-shipping-tracking
+ * research.md R14); each action names its own, and the API checks it anyway.
+ */
+function Shipping() {
+  const permissions = useOrderPermissions().permissions
+  if (!permissions.includes('shipping.handover') && !permissions.includes('shipping.update')) {
+    return <Navigate to="/orders" replace />
+  }
+  return <ShippingPage permissions={permissions} />
+}
+
 function Orders() {
   return <OrdersPage canCreate={useOrderPermissions().canCreate} />
 }
@@ -245,6 +258,7 @@ export default function AdminRoutes() {
         <Route path="fulfillment" element={<ReadyList />} />
         <Route path="fulfillment/orders/:id" element={<Preparation />} />
         <Route path="preparation" element={<InProgressPage />} />
+        <Route path="shipments/orders/:id" element={<Shipping />} />
         <Route path="products" element={<Products />} />
         <Route path="products/new" element={<NewProduct />} />
         <Route path="products/:id" element={<Product />} />

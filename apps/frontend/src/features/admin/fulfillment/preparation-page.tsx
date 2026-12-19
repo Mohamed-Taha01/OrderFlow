@@ -5,12 +5,13 @@ import {
   type PreparationOutcome,
   preparationActions,
 } from '@orderflow/shared';
-import { CircleCheckIcon } from 'lucide-react';
+import { CircleCheckIcon, TruckIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { OrderBadge } from '@/components/order-badge';
 import { PageHeader } from '@/components/page-header';
 import { PageError, PageLoading } from '@/components/page-state';
+import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { useUiStore } from '@/stores/ui-store';
@@ -54,6 +55,11 @@ export function PreparationPage({ me, permissions }: { me: string; permissions: 
   );
   const byLine = new Map<string, PreparationLineView>(view.data.lines.map((line) => [line.orderItemId, line]));
   const prepared = order.orderStatus === 'Ready' || order.orderStatus === 'InFulfillment';
+  // specs/010-shipping-tracking: a packed open line can leave with the courier.
+  const readyToShip =
+    permissions.includes('shipping.handover') &&
+    order.orderStatus === 'InFulfillment' &&
+    order.lines.some((line) => line.lineStatus === 'Open' && line.packed);
 
   return (
     <div className="grid gap-6 *:min-w-0">
@@ -62,9 +68,19 @@ export function PreparationPage({ me, permissions }: { me: string; permissions: 
         title={<span dir="ltr">{t.preparation.title(order.orderNumber)}</span>}
         meta={<OrderBadge badge={order.badge} />}
         actions={
-          <Link to={`/orders/${order.id}`} className="text-sm text-muted-foreground hover:underline">
-            {t.preparation.orderLink}
-          </Link>
+          <>
+            {readyToShip ? (
+              <Button asChild>
+                <Link to={`/shipments/orders/${order.id}`}>
+                  <TruckIcon aria-hidden />
+                  {t.preparation.shippingLink}
+                </Link>
+              </Button>
+            ) : null}
+            <Link to={`/orders/${order.id}`} className="text-sm text-muted-foreground hover:underline">
+              {t.preparation.orderLink}
+            </Link>
+          </>
         }
       />
 
