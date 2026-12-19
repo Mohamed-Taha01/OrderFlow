@@ -3,6 +3,7 @@ import type {
   ContactResult,
   DepositDisposition,
   DepositStatus,
+  DiscrepancyResolution,
   LineStatus,
   MissingField,
   OrderActionOutcome,
@@ -89,7 +90,8 @@ const ar = {
     reason: 'السبب',
     notForSale: 'لم يعد معروضًا للبيع',
     quantity: 'الكمية',
-    lockedNote: 'لا يمكن تعديل بيانات العميل والعنوان والبنود بعد تأكيد الطلب.',
+    lockedNote:
+      'لا يمكن تعديل بيانات العميل والعنوان والبنود بعد تأكيد الطلب. للتصحيح ألغِ الطلب وأنشئ طلبًا جديدًا.',
     preparer: 'يجهّزه',
     preparerSince: 'منذ',
     preparationLink: 'شاشة التجهيز',
@@ -181,6 +183,12 @@ const ar = {
     NoAnswer: 'لم يرد',
     WrongNumber: 'رقم خاطئ',
   } satisfies ByKey<ContactResult>,
+  resolutions: {
+    Adjusted: 'تسوية المخزون',
+    ReturnedToOpen: 'رجوع للتجهيز',
+    PartialShipment: 'شحن جزئي بموافقة العميل',
+    LineCancelled: 'إلغاء البند',
+  } satisfies ByKey<DiscrepancyResolution>,
   dispositions: {
     ReturnedManually: 'رُدّ يدويًا',
     Kept: 'احتُفظ به',
@@ -263,6 +271,10 @@ const ar = {
     line_short: (name: string, picked: string, expected: string) =>
       `نقص في ${name}: الموجود ${picked} من ${expected}`,
     line_held: (name: string) => `عُلّق بند: ${name}`,
+    line_reviewed: (name: string) => `رُوجع ${name}: سليم`,
+    line_packed: (name: string) => `غُلّف ${name}`,
+    discrepancy_resolved: (name: string, resolution: string) => `حُسم فرق ${name}: ${resolution}`,
+    stock_adjusted: (name: string, quantity: string) => `تسوية مخزون ${name}: ${quantity}`,
     byCustomer: 'العميل',
   } satisfies Record<TimelineEvent | 'byCustomer', unknown>,
   codes: {
@@ -376,7 +388,7 @@ const en: OrderMessages = {
     notForSale: 'No longer for sale',
     quantity: 'Qty',
     lockedNote:
-      'Customer, address, and lines cannot change after the order is confirmed.',
+      'Customer, address, and lines cannot change after the order is confirmed. To correct them, cancel the order and create a new one.',
     preparer: 'Prepared by',
     preparerSince: 'since',
     preparationLink: 'Preparation',
@@ -468,6 +480,12 @@ const en: OrderMessages = {
     NoAnswer: 'No answer',
     WrongNumber: 'Wrong number',
   },
+  resolutions: {
+    Adjusted: 'Stock adjusted',
+    ReturnedToOpen: 'Back to preparation',
+    PartialShipment: 'Partial shipment agreed',
+    LineCancelled: 'Line cancelled',
+  },
   dispositions: {
     ReturnedManually: 'Returned manually',
     Kept: 'Kept',
@@ -554,6 +572,10 @@ const en: OrderMessages = {
     line_short: (name: string, picked: string, expected: string) =>
       `${name} short: found ${picked} of ${expected}`,
     line_held: (name: string) => `Line held: ${name}`,
+    line_reviewed: (name: string) => `${name} reviewed: passed`,
+    line_packed: (name: string) => `${name} packed`,
+    discrepancy_resolved: (name: string, resolution: string) => `Discrepancy on ${name} resolved: ${resolution}`,
+    stock_adjusted: (name: string, quantity: string) => `Stock adjusted for ${name}: ${quantity}`,
     byCustomer: 'Customer',
   },
   codes: {

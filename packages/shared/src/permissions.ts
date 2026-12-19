@@ -70,3 +70,14 @@ export const PERMISSION_PRESETS: Readonly<
   fulfillment: ['fulfillment.pick', 'fulfillment.pack'],
   shipping: ['shipping.handover', 'shipping.update', 'payments.collect'],
 };
+
+/**
+ * The keys that open the preparation screen and the in-preparation list
+ * (specs/009-fulfillment-close R4, FR-032). Each action still needs its own.
+ */
+export const PREPARATION_PERMISSION_KEYS = [
+  'fulfillment.pick',
+  'fulfillment.review',
+  'fulfillment.pack',
+  'inventory.resolve_discrepancy',
+] as const satisfies readonly PermissionKey[];

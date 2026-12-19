@@ -58,4 +58,28 @@ describe('preparationRefusal (specs/008-ready-list-picking contracts/database.md
     expect(answer(new Error('boom'))).toBeNull();
     expect(answer(dbError('some_other_rule'))).toBeNull();
   });
+
+  it.each([
+    'line_not_held',
+    'case_not_open',
+    'resolution_not_allowed',
+    'nothing_else_to_ship',
+    'adjustment_below_reserved',
+    'line_not_picked',
+    'line_already_reviewed',
+    'reviewer_is_preparer',
+    'line_not_reviewed',
+    'line_already_packed',
+    'disposition_required',
+    'disposition_not_allowed',
+  ])('answers week 9 %s with 409 and the same code', (code) => {
+    expect(answer(dbError(code))).toMatchObject({ status: HttpStatus.CONFLICT, body: { code } });
+  });
+
+  it('answers the progress-once trigger as an already reviewed line', () => {
+    expect(answer(dbError('order_items_progress_once'))).toMatchObject({
+      status: HttpStatus.CONFLICT,
+      body: { code: 'line_already_reviewed' },
+    });
+  });
 });

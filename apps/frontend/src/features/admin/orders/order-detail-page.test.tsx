@@ -39,6 +39,8 @@ const line = (extra: Partial<OrderLineView> = {}): OrderLineView => ({
   lineStatus: 'Open',
   forSale: true,
   available: null,
+  reviewed: false,
+  packed: false,
   ...extra,
 });
 
@@ -236,6 +238,23 @@ describe('OrderDetailPage', () => {
       screen.queryByRole('link', { name: 'تعديل' }),
     ).not.toBeInTheDocument();
     expect(screen.getByText(/لا يمكن تعديل بيانات العميل/)).toBeInTheDocument();
+  });
+
+  it('hides edit on an order in preparation and says a correction is a cancellation plus a new order', async () => {
+    open(
+      detail({
+        orderStatus: 'InFulfillment',
+        badge: 'in_fulfillment',
+        editable: false,
+      }),
+    );
+    await screen.findByRole('heading', { level: 1 });
+    expect(
+      screen.queryByRole('link', { name: 'تعديل' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/للتصحيح ألغِ الطلب وأنشئ طلبًا جديدًا/),
+    ).toBeInTheDocument();
   });
 
   it('hides edit from a member without orders.create_manual', async () => {
@@ -638,8 +657,8 @@ describe('OrderDetailPage, week 7', () => {
 describe('OrderDetailPage, week 8 (specs/008-ready-list-picking)', () => {
   const at = '2026-12-19T09:05:00.000Z';
   const member = { kind: 'member' as const, email: 'sara@example.com' };
-  const open = (locale: 'ar' | 'en' = 'ar') =>
-    renderPage(<OrderDetailPage canEdit={false} permissions={[]} />, {
+  const open = (locale: 'ar' | 'en' = 'ar', permissions: PermissionKey[] = ['fulfillment.pick']) =>
+    renderPage(<OrderDetailPage canEdit={false} permissions={permissions} />, {
       path: `/orders/${ORDER_ID}`,
       route: '/orders/:id',
       locale,
@@ -696,5 +715,79 @@ describe('OrderDetailPage, week 8 (specs/008-ready-list-picking)', () => {
     expect(items[1]).toHaveTextContent(/picked: 2 of 2/);
     expect(items[2]).toHaveTextContent(/short: found 1 of 2/);
     expect(items[3]).toHaveTextContent(/Line held: /);
+  });
+});
+
+describe('OrderDetailPage, week 9 (specs/009-fulfillment-close US5)', () => {
+  const at = '2026-12-19T10:00:00.000Z';
+  const member = { kind: 'member' as const, email: 'sara@example.com' };
+  const open = (permissions: PermissionKey[], locale: 'ar' | 'en' = 'ar') =>
+    renderPage(<OrderDetailPage canEdit={false} permissions={permissions} />, {
+      path: `/orders/${ORDER_ID}`,
+      route: '/orders/:id',
+      locale,
+    });
+  const closing = (extra: Partial<OrderDetail> = {}) =>
+    testOrder({
+      orderStatus: 'InFulfillment',
+      badge: 'in_fulfillment',
+      editable: false,
+      contact: { confirmed: true, latest: null },
+      preparation: { by: { id: 'u2', email: 'ali@example.com' }, since: at },
+      timeline: [
+        { at, actor: member, event: 'stock_adjusted', lineId: 'l1', from: null, to: '-1', reason: null },
+        { at, actor: member, event: 'discrepancy_resolved', lineId: 'l1', from: 'Open', to: 'Adjusted', reason: null },
+        { at, actor: member, event: 'line_reviewed', lineId: 'l1', from: null, to: 'Passed', reason: null },
+        { at, actor: member, event: 'line_packed', lineId: 'l1', from: null, to: 'Packed', reason: null },
+      ],
+      ...extra,
+    });
+
+  it('lists adjustment, resolution, review, and packing, and links a reviewer to the preparation', async () => {
+    answerFetch(200, closing());
+    open(['fulfillment.review']);
+    const timeline = await screen.findByRole('region', { name: 'سجل الطلب' });
+    const items = within(timeline).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent(/تسوية مخزون قميص كتان.*-١/);
+    expect(items[1]).toHaveTextContent(/حُسم فرق قميص كتان.*: تسوية المخزون/);
+    expect(items[2]).toHaveTextContent(/رُوجع قميص كتان.*: سليم/);
+    expect(items[3]).toHaveTextContent(/غُلّف قميص كتان/);
+    expect(screen.getByRole('link', { name: 'شاشة التجهيز' })).toHaveAttribute(
+      'href',
+      `/fulfillment/orders/${ORDER_ID}`,
+    );
+  });
+
+  it('offers no preparation link to a member without a preparation key', async () => {
+    answerFetch(200, closing());
+    open(['orders.confirm']);
+    expect(await screen.findByRole('region', { name: 'سجل الطلب' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'شاشة التجهيز' })).toBeNull();
+  });
+
+  it('links a cancelled order with a held line, so its case can be closed', async () => {
+    answerFetch(
+      200,
+      closing({
+        orderStatus: 'Cancelled',
+        badge: 'cancelled',
+        timeline: [
+          { at, actor: member, event: 'line_held', lineId: 'l1', from: 'Open', to: 'Held', reason: 'short_pick' },
+        ],
+      }),
+    );
+    open(['inventory.resolve_discrepancy']);
+    expect(await screen.findByRole('link', { name: 'شاشة التجهيز' })).toBeInTheDocument();
+  });
+
+  it('tells the same in English', async () => {
+    answerFetch(200, closing());
+    open(['fulfillment.pack'], 'en');
+    const timeline = await screen.findByRole('region', { name: 'Timeline' });
+    const items = within(timeline).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent(/Stock adjusted for .*: -1/);
+    expect(items[1]).toHaveTextContent(/resolved: Stock adjusted/);
+    expect(items[2]).toHaveTextContent(/reviewed: passed/);
+    expect(items[3]).toHaveTextContent(/packed/);
   });
 });

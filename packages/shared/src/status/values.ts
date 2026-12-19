@@ -78,6 +78,20 @@ export const PICKING_STATUSES = ['Picked', 'Short'] as const;
 export type PickingStatus = (typeof PICKING_STATUSES)[number];
 export const pickingStatusSchema = z.enum(PICKING_STATUSES);
 
+export const DISCREPANCY_STATUSES = ['Open', 'Resolved'] as const;
+export type DiscrepancyStatus = (typeof DISCREPANCY_STATUSES)[number];
+export const discrepancyStatusSchema = z.enum(DISCREPANCY_STATUSES);
+
+/** How a stock-discrepancy case closed (plan.md §7.6 step 5, E-08, E-20). */
+export const DISCREPANCY_RESOLUTIONS = [
+  'Adjusted',
+  'ReturnedToOpen',
+  'PartialShipment',
+  'LineCancelled',
+] as const;
+export type DiscrepancyResolution = (typeof DISCREPANCY_RESOLUTIONS)[number];
+export const discrepancyResolutionSchema = z.enum(DISCREPANCY_RESOLUTIONS);
+
 export const STOCK_MOVEMENT_TYPES = [
   'Opening',
   'Receipt',

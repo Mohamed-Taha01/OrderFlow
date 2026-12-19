@@ -638,6 +638,7 @@ model StockDiscrepancy {
   resolvedById     String?                @map("resolved_by") @db.Uuid
   resolvedAt       DateTime?              @map("resolved_at") @db.Timestamptz(3)
   resolution       DiscrepancyResolution?
+  resolutionNote   String?                @map("resolution_note")
 
   store      Store          @relation(fields: [storeId], references: [id], onDelete: Restrict)
   orderItem  OrderItem      @relation(fields: [storeId, orderItemId], references: [storeId, id], onDelete: Restrict)

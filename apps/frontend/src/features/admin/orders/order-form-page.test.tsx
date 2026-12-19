@@ -317,6 +317,8 @@ const stored = (extra: Partial<OrderDetail> = {}): OrderDetail => ({
       lineStatus: 'Open',
       forSale: true,
       available: null,
+      reviewed: false,
+      packed: false,
     },
   ],
   subtotal: '1350.00',

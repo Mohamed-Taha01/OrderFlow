@@ -303,7 +303,7 @@ const accepted: Case[] = [
   [
     'packing after review',
     (f) => [
-      `UPDATE order_items SET reviewed_by = $2, reviewed_at = now(), packed_by = $2, packed_at = now() WHERE id = $1`,
+      `UPDATE order_items SET review_result = 'Passed', reviewed_by = $2, reviewed_at = now(), packed_by = $2, packed_at = now() WHERE id = $1`,
       [f.itemId, f.userId],
     ],
   ],

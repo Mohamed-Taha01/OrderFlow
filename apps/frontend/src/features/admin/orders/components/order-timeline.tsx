@@ -1,6 +1,7 @@
 import type {
   ContactResult,
   DepositDisposition,
+  DiscrepancyResolution,
   OrderLineView,
   OrderStatus,
   TimelineEntry,
@@ -32,6 +33,11 @@ export function OrderTimeline({
   };
   const quantity = (value: string | null) =>
     value === null ? t.common.none : formatNumber(Number(value), locale);
+  const signed = (value: string | null) => {
+    if (value === null) return t.common.none;
+    const number = Number(value);
+    return `${number > 0 ? '+' : ''}${formatNumber(number, locale)}`;
+  };
   const price = (value: string | null) =>
     value === null ? t.common.none : formatMoney(value, locale);
 
@@ -105,6 +111,19 @@ export function OrderTimeline({
         return tl.line_short(lineName(entry.lineId), quantity(entry.reason), quantity(entry.from));
       case 'line_held':
         return tl.line_held(lineName(entry.lineId));
+      // specs/009-fulfillment-close research.md R9, R11: a resolution's to
+      // is its value; an adjustment's to is the signed quantity.
+      case 'line_reviewed':
+        return tl.line_reviewed(lineName(entry.lineId));
+      case 'line_packed':
+        return tl.line_packed(lineName(entry.lineId));
+      case 'discrepancy_resolved':
+        return tl.discrepancy_resolved(
+          lineName(entry.lineId),
+          t.resolutions[entry.to as DiscrepancyResolution] ?? entry.to ?? t.common.none,
+        );
+      case 'stock_adjusted':
+        return tl.stock_adjusted(lineName(entry.lineId), signed(entry.to));
     }
   };
 
