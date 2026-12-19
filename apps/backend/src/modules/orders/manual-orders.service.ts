@@ -14,6 +14,7 @@ import type { Tx } from '../../common/tenant/with-tenant';
 import { StorefrontService } from '../catalog/storefront.service';
 import { StoresService } from '../stores/stores.service';
 import {
+  balanceDue,
   decideStatus,
   detailsChanged,
   diffEdit,
@@ -26,6 +27,7 @@ import {
   type StoredLine,
   totals,
 } from './manual-order-rules';
+import { depositAboveTotalOnEdit } from './order-confirmation.errors';
 import { OrderRegisterService } from './order-register.service';
 import {
   allocateNumber,
@@ -210,7 +212,7 @@ export class ManualOrdersService {
       );
     } catch (error) {
       if (error instanceof RuleError) throw ruleToApiError(error);
-      throw lockedByDatabase(error) ?? error;
+      throw lockedByDatabase(error) ?? depositAboveTotalOnEdit(error) ?? error;
     }
   }
 
@@ -347,7 +349,10 @@ export class ManualOrdersService {
         subtotal: money.subtotal,
         shippingFee,
         total: money.total,
-        balanceDue: money.total,
+        balanceDue: balanceDue(money.total, {
+          status: order.depositStatus,
+          amount: order.depositAmount?.toFixed(2) ?? null,
+        }),
       },
     });
     await insertHistory(

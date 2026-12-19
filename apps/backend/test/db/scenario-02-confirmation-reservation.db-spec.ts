@@ -9,8 +9,8 @@ import {
 import { confirmOrder } from './support/operations';
 import { historyOf, orderRow, reservationsOf } from './support/reads';
 
-/** plan.md §17 scenario 2. Pending until confirmation exists (week 7). */
-describe.skip('Scenario 02: confirmation and reservation (due week 7)', () => {
+/** plan.md §17 scenario 2, closed in week 7 (specs/007-order-confirmation). */
+describe('Scenario 02: confirmation and reservation', () => {
   afterAll(closePool);
 
   it('reserves once, makes the order Ready, and ignores a second confirmation', async () => {

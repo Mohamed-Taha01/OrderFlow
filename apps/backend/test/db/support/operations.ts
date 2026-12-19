@@ -1,11 +1,17 @@
 import type { PoolClient } from 'pg';
 
 /**
- * The actions the plan.md §17 scenarios perform. They do not exist yet: each
- * throws until its week (research.md R7, plan.md E-06).
+ * The actions the plan.md §17 scenarios perform (research.md R7, plan.md E-06).
  *
- * In the due week, replace the body with a call to the real operation and
- * remove `.skip` from the scenario. The scenario's expectations do not change.
+ * Week 7's are wired to the real database functions
+ * (specs/007-order-confirmation contracts/database.md). Each runs inside a
+ * savepoint, so a refused repeat (scenario 2's second confirmation, scenario
+ * 5's second cancellation) does not abort the surrounding test transaction.
+ * They pass no `expectedUpdatedAt`: the state checks decide (research.md R12).
+ *
+ * The rest still throw until their week (8, 9, 10). In the due week, replace
+ * the body with a call to the real operation and remove `.skip` from the
+ * scenario. The scenario's expectations do not change.
  */
 
 export type ShipmentStatusUpdate = 'Delivered' | 'Failed';
@@ -21,6 +27,22 @@ function notYet(week: number, name: string, ...args: unknown[]): never {
   );
 }
 
+/** One statement in a savepoint: a failure rolls back only itself. */
+async function call(
+  client: PoolClient,
+  sql: string,
+  params: unknown[],
+): Promise<void> {
+  await client.query('SAVEPOINT operation');
+  try {
+    await client.query(sql, params);
+    await client.query('RELEASE SAVEPOINT operation');
+  } catch (error) {
+    await client.query('ROLLBACK TO SAVEPOINT operation');
+    throw error;
+  }
+}
+
 /** Week 7: record a confirmed contact, optionally requesting a deposit. */
 export function confirmOrder(
   client: PoolClient,
@@ -28,7 +50,11 @@ export function confirmOrder(
   orderId: string,
   deposit?: { amount: string; channel: string },
 ): Promise<void> {
-  return notYet(7, 'confirmOrder', client, actorId, orderId, deposit);
+  return call(
+    client,
+    `SELECT record_contact_attempt($1, $2, 'Confirmed', NULL, $3, $4, NULL, NULL, NULL, NULL)`,
+    [orderId, actorId, deposit?.amount ?? null, deposit?.channel ?? null],
+  );
 }
 
 /** Week 7: mark a requested deposit as received. */
@@ -37,7 +63,10 @@ export function markDepositReceived(
   actorId: string,
   orderId: string,
 ): Promise<void> {
-  return notYet(7, 'markDepositReceived', client, actorId, orderId);
+  return call(client, 'SELECT receive_deposit($1, $2, NULL)', [
+    orderId,
+    actorId,
+  ]);
 }
 
 /** Week 7, extended in week 10: cancel the order under plan.md §8. */
@@ -46,7 +75,11 @@ export function cancelOrder(
   actorId: string,
   orderId: string,
 ): Promise<void> {
-  return notYet(7, 'cancelOrder', client, actorId, orderId);
+  return call(
+    client,
+    `SELECT cancel_order($1, $2, 'test cancellation', NULL, NULL, NULL)`,
+    [orderId, actorId],
+  );
 }
 
 /** Week 8: start preparing a Ready order. */

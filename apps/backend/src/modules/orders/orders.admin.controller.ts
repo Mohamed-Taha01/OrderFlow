@@ -9,15 +9,23 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
 import {
+  type CancelOrderBody,
+  cancelOrderSchema,
+  type ContactAttemptBody,
+  contactAttemptSchema,
   type CreateManualOrder,
   createManualOrderSchema,
   type EditOrder,
   editOrderSchema,
   type ManualOrderQuote,
+  type OrderActionBody,
+  type OrderActionResult,
+  orderActionSchema,
   type OrderDetail,
   type OrderQuoteRequest,
   orderQuoteRequestSchema,
@@ -25,11 +33,14 @@ import {
   orderListQuerySchema,
   type OrderRow,
   type Page,
+  type SetDepositBody,
+  setDepositSchema,
 } from '@orderflow/shared';
 import type { Response } from 'express';
 import { type CurrentMember, Member } from '../../common/auth/current-member';
 import { RequirePermission } from '../../common/auth/require-permission.decorator';
 import { ManualOrdersService } from './manual-orders.service';
+import { OrderConfirmationService } from './order-confirmation.service';
 import { OrderRegisterService } from './order-register.service';
 import { orderNotFound } from './orders.errors';
 
@@ -40,13 +51,17 @@ const ORDER_ID = new ParseUUIDPipe({ exceptionFactory: () => orderNotFound() });
  * `/api/admin/orders` (specs/006-admin-orders contracts/http-api.md). Every
  * route needs an active member and takes the store from `@Member()`.
  * Reading needs no permission box (Clarifications Q1); creating and editing
- * need `orders.create_manual`. Never shares a controller with a public route.
+ * need `orders.create_manual`. Calls, deposits, and cancellation
+ * (specs/007-order-confirmation contracts/http-api.md) need `orders.confirm`,
+ * `orders.deposit`, and `orders.cancel`. Never shares a controller with a
+ * public route.
  */
 @Controller('admin/orders')
 export class OrdersAdminController {
   constructor(
     private readonly register: OrderRegisterService,
     private readonly manual: ManualOrdersService,
+    private readonly confirmation: OrderConfirmationService,
   ) {}
 
   @Get()
@@ -103,5 +118,80 @@ export class OrdersAdminController {
     @Body({ schema: editOrderSchema }) body: EditOrder,
   ): Promise<OrderDetail> {
     return this.manual.edit(member, id, body);
+  }
+
+  /** Record a call (§7.3): `Confirmed` reserves or awaits a deposit; `Refused` cancels (E-18). */
+  @Post(':id/contact-attempts')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('orders.confirm')
+  recordAttempt(
+    @Member() member: CurrentMember,
+    @Param('id', ORDER_ID) id: string,
+    @Body({ schema: contactAttemptSchema }) body: ContactAttemptBody,
+  ): Promise<OrderActionResult> {
+    return this.confirmation.recordAttempt(member, id, body);
+  }
+
+  /** Reserve again after a shortage. */
+  @Post(':id/reservation')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('orders.confirm')
+  retryReservation(
+    @Member() member: CurrentMember,
+    @Param('id', ORDER_ID) id: string,
+    @Body({ schema: orderActionSchema }) body: OrderActionBody,
+  ): Promise<OrderActionResult> {
+    return this.confirmation.retryReservation(member, id, body);
+  }
+
+  /** Request or correct the deposit (§7.4). */
+  @Put(':id/deposit')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('orders.deposit')
+  setDeposit(
+    @Member() member: CurrentMember,
+    @Param('id', ORDER_ID) id: string,
+    @Body({ schema: setDepositSchema }) body: SetDepositBody,
+  ): Promise<OrderActionResult> {
+    return this.confirmation.setDeposit(member, id, body);
+  }
+
+  @Post(':id/deposit/withdraw')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('orders.deposit')
+  withdrawDeposit(
+    @Member() member: CurrentMember,
+    @Param('id', ORDER_ID) id: string,
+    @Body({ schema: orderActionSchema }) body: OrderActionBody,
+  ): Promise<OrderActionResult> {
+    return this.confirmation.withdrawDeposit(member, id, body);
+  }
+
+  @Post(':id/deposit/receive')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('orders.deposit')
+  receiveDeposit(
+    @Member() member: CurrentMember,
+    @Param('id', ORDER_ID) id: string,
+    @Body({ schema: orderActionSchema }) body: OrderActionBody,
+  ): Promise<OrderActionResult> {
+    return this.confirmation.receiveDeposit(member, id, body);
+  }
+
+  /** Cancel before courier handover (§8). */
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('orders.cancel')
+  cancel(
+    @Member() member: CurrentMember,
+    @Param('id', ORDER_ID) id: string,
+    @Body({ schema: cancelOrderSchema }) body: CancelOrderBody,
+  ): Promise<OrderActionResult> {
+    return this.confirmation.cancel(member, id, body);
   }
 }

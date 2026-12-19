@@ -280,6 +280,37 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
       expect(await countAll(t.db, b.storeId)).toEqual(beforeB);
     });
 
+    it("the six week-7 actions on B's order answer 404 like an unknown id and write nothing in B (specs/007 FR-039)", async () => {
+      const { a, b, orderOfB } = await twoStoresWithOrders();
+      const snapshot = async () => {
+        const { rows } = await t.db.query(
+          `SELECT o.order_status, o.deposit_status, o.updated_at,
+                  (SELECT count(*)::int FROM contact_attempts WHERE order_id = o.id) AS attempts
+             FROM orders o WHERE o.id = $1`,
+          [orderOfB.id],
+        );
+        return { row: rows[0] as unknown, counts: await countAll(t.db, b.storeId) };
+      };
+      const before = await snapshot();
+      const expectedUpdatedAt = new Date().toISOString();
+      const deposit = { amount: '10', channel: 'Cash' };
+      const actions: [string, 'post' | 'put', object][] = [
+        ['contact-attempts', 'post', { expectedUpdatedAt, result: 'Confirmed' }],
+        ['reservation', 'post', { expectedUpdatedAt }],
+        ['deposit', 'put', { expectedUpdatedAt, ...deposit }],
+        ['deposit/withdraw', 'post', { expectedUpdatedAt }],
+        ['deposit/receive', 'post', { expectedUpdatedAt }],
+        ['cancel', 'post', { expectedUpdatedAt, reason: 'not mine' }],
+      ];
+      for (const [path, method, body] of actions) {
+        const foreign = await a.agent[method](`/api/admin/orders/${orderOfB.id}/${path}`).send(body).expect(404);
+        const unknown = await a.agent[method](`/api/admin/orders/${randomUUID()}/${path}`).send(body).expect(404);
+        expect(foreign.body).toEqual(unknown.body);
+        expect(foreign.body.code).toBe('order_not_found');
+      }
+      expect(await snapshot()).toEqual(before);
+    });
+
     it("B's customer phone looks like a new customer under A (US6)", async () => {
       const { a } = await twoStoresWithOrders();
       const lookup = await a.agent.get(`/api/admin/customers/lookup?phone=${encodeURIComponent('01512345678')}`).expect(200);

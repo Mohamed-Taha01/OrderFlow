@@ -1,4 +1,4 @@
-import type { Me, PermissionKey } from '@orderflow/shared'
+import { PERMISSION_KEYS, type Me, type PermissionKey } from '@orderflow/shared'
 import { ClipboardListIcon, FolderTreeIcon, LayoutDashboardIcon, LockIcon, PackageCheckIcon, PackageIcon, UsersIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
@@ -116,7 +116,11 @@ function useProductPermissions(): ProductPermissions {
 function useOrderPermissions() {
   const membership = useMe().data?.membership
   const can = (key: PermissionKey) => Boolean(membership?.isOwner || membership?.permissions.includes(key))
-  return { canCreate: can('orders.create_manual'), canLookup: can('customers.read') }
+  return {
+    canCreate: can('orders.create_manual'),
+    canLookup: can('customers.read'),
+    permissions: PERMISSION_KEYS.filter(can),
+  }
 }
 
 function Orders() {
@@ -124,7 +128,8 @@ function Orders() {
 }
 
 function Order() {
-  return <OrderDetailPage canEdit={useOrderPermissions().canCreate} />
+  const permissions = useOrderPermissions()
+  return <OrderDetailPage canEdit={permissions.canCreate} permissions={permissions.permissions} />
 }
 
 /** Creating and correcting orders need `orders.create_manual`; the API refuses anyone else anyway. */

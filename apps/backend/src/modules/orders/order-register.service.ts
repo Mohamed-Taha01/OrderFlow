@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
+  type ContactResult,
   type CustomerLookup,
+  type DepositDisposition,
   type MissingField,
   type OrderDetail,
   type TimelineEntry,
@@ -171,9 +173,43 @@ export class OrderRegisterService {
           orderBy: { handedOverAt: 'asc' },
         },
         statusHistory: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+        contactAttempts: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
       },
     });
     if (!order) return null;
+
+    // specs/007-order-confirmation research.md R10: which line each
+    // reservation holds (for the timeline), and what is available now for
+    // an order that still waits to be reserved.
+    const itemIds = order.items.map((item) => item.id);
+    const reservations = await tx.inventoryReservation.findMany({
+      where: { storeId, orderItemId: { in: itemIds } },
+      select: { id: true, orderItemId: true },
+    });
+    const reservationLines = new Map(
+      reservations.map((row) => [row.id, row.orderItemId]),
+    );
+    const waiting = order.orderStatus === 'AwaitingConfirmation';
+    const balances = waiting
+      ? await tx.inventory.findMany({
+          where: {
+            storeId,
+            variantId: { in: order.items.map((item) => item.variantId) },
+            warehouse: { isDefault: true },
+          },
+          select: {
+            variantId: true,
+            physicalQuantity: true,
+            reservedQuantity: true,
+          },
+        })
+      : [];
+    const available = new Map(
+      balances.map((row) => [
+        row.variantId,
+        row.physicalQuantity - row.reservedQuantity,
+      ]),
+    );
 
     const photos = await this.products.variantPhotos(
       tx,
@@ -182,7 +218,9 @@ export class OrderRegisterService {
     );
     const authors = [
       order.createdById,
+      order.depositReceivedById,
       ...order.statusHistory.map((row) => row.changedById),
+      ...order.contactAttempts.map((row) => row.createdById),
     ].filter((userId): userId is string => userId !== null);
     const emails = await this.members.emailsOf(tx, authors);
     const money = (value: Prisma.Decimal) => value.toFixed(2);
@@ -228,6 +266,10 @@ export class OrderRegisterService {
         lineTotal: money(item.lineTotal),
         lineStatus: item.lineStatus,
         forSale: photos.get(item.variantId)?.forSale ?? false,
+        available:
+          waiting && item.lineStatus === 'Open'
+            ? (available.get(item.variantId) ?? 0)
+            : null,
       })),
       subtotal: money(order.subtotal),
       shippingFee: money(order.shippingFee),
@@ -236,14 +278,28 @@ export class OrderRegisterService {
       deposit: {
         status: order.depositStatus,
         amount: order.depositAmount ? money(order.depositAmount) : null,
+        channel: order.depositChannel,
+        reference: order.depositReference,
+        receivedBy: order.depositReceivedById
+          ? { email: emails.get(order.depositReceivedById) ?? '' }
+          : null,
+        receivedAt: order.depositReceivedAt?.toISOString() ?? null,
+        disposition: order.depositDisposition as DepositDisposition | null,
       },
+      contact: contactOf(order.contactAttempts, emails),
       collection: { status: order.collectionStatus },
       shipments: order.shipments.map((shipment) => ({
         id: shipment.id,
         status: shipment.status,
         createdAt: shipment.handedOverAt.toISOString(),
       })),
-      timeline: timeline(order.statusHistory, emails),
+      hasShipment: order.shipments.length > 0,
+      timeline: timeline(
+        order.statusHistory,
+        order.contactAttempts,
+        reservationLines,
+        emails,
+      ),
       editable:
         order.orderStatus === 'Draft' ||
         order.orderStatus === 'AwaitingConfirmation',
@@ -281,6 +337,44 @@ interface HistoryRecord {
   createdAt: Date;
 }
 
+interface AttemptRecord {
+  result: ContactResult;
+  notes: string | null;
+  createdById: string;
+  createdAt: Date;
+}
+
+/** Whether a `Confirmed` call exists, and the newest call (FR-006). */
+function contactOf(
+  attempts: AttemptRecord[],
+  emails: Map<string, string>,
+): OrderDetail['contact'] {
+  const latest = attempts.at(-1);
+  return {
+    confirmed: attempts.some((attempt) => attempt.result === 'Confirmed'),
+    latest: latest
+      ? {
+          result: latest.result,
+          notes: latest.notes,
+          at: latest.createdAt.toISOString(),
+          by: { email: emails.get(latest.createdById) ?? '' },
+        }
+      : null,
+  };
+}
+
+/** The deposit history rows of data-model.md § History rows. */
+function depositEvent(
+  from: string | null,
+  to: string,
+): TimelineEvent | undefined {
+  if (to === 'Received') return 'deposit_received';
+  if (to === 'NotRequested') return 'deposit_withdrawn';
+  if (to === 'AwaitingTransfer')
+    return from === 'AwaitingTransfer' ? 'deposit_corrected' : 'deposit_requested';
+  return undefined;
+}
+
 const ORDER_PARTS: Record<string, TimelineEvent> = {
   customer: 'customer_edited',
   address: 'address_edited',
@@ -295,9 +389,28 @@ const ORDER_PARTS: Record<string, TimelineEvent> = {
  */
 function timeline(
   rows: HistoryRecord[],
+  attempts: AttemptRecord[],
+  reservationLines: Map<string, string>,
   emails: Map<string, string>,
 ): TimelineEntry[] {
   const entries: { rank: number; index: number; entry: TimelineEntry }[] = [];
+  // A call comes first in its transaction: the reservation or cancellation
+  // it caused follows (specs/007-order-confirmation research.md R10).
+  attempts.forEach((attempt, index) => {
+    entries.push({
+      rank: 0.5,
+      index,
+      entry: {
+        at: attempt.createdAt.toISOString(),
+        actor: { kind: 'member', email: emails.get(attempt.createdById) ?? '' },
+        event: 'contact_attempt',
+        lineId: null,
+        from: null,
+        to: attempt.result,
+        reason: attempt.notes,
+      },
+    });
+  });
   rows.forEach((row, index) => {
     let event: TimelineEvent | undefined;
     let rank = 1;
@@ -306,13 +419,24 @@ function timeline(
       if (row.field === 'status') {
         event = row.oldStatus === null ? 'created' : 'status_changed';
         rank = row.oldStatus === null ? 0 : 3;
+      } else if (row.field === 'deposit') {
+        event = depositEvent(row.oldStatus, row.newStatus);
+      } else if (row.field === 'deposit_disposition') {
+        event = 'deposit_disposition';
+        rank = 4;
       } else {
         event = ORDER_PARTS[row.field];
       }
+    } else if (row.subject === 'Reservation') {
+      rank = 2;
+      lineId = reservationLines.get(row.subjectId) ?? null;
+      if (row.oldStatus === null && row.newStatus === 'Active') event = 'reserved';
+      else if (row.newStatus === 'Released') event = 'released';
     } else if (row.subject === 'Line') {
       rank = 2;
       lineId = row.subjectId;
-      if (row.field === 'quantity') event = 'line_quantity_changed';
+      if (row.field === 'reservation') event = 'reservation_refused';
+      else if (row.field === 'quantity') event = 'line_quantity_changed';
       else if (row.field === 'unit_price') event = 'line_price_changed';
       else if (row.field === 'status') {
         event =
@@ -324,7 +448,7 @@ function timeline(
               : 'status_changed';
       }
     }
-    // Shipment and reservation rows arrive with weeks 7–9.
+    // Shipment rows and consumed reservations arrive with week 10.
     if (!event) return;
     entries.push({
       rank,

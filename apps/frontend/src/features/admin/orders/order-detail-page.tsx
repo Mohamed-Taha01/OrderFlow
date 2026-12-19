@@ -1,6 +1,17 @@
-import { governorateName, type OrderDetail } from '@orderflow/shared';
+import {
+  governorateName,
+  orderActions,
+  type OrderActionResult,
+  type OrderDetail,
+  type PermissionKey,
+} from '@orderflow/shared';
 import {
   BanknoteIcon,
+  CircleCheckIcon,
+  Loader2Icon,
+  PhoneCallIcon,
+  WalletIcon,
+  XCircleIcon,
   CircleAlertIcon,
   HistoryIcon,
   ImageOffIcon,
@@ -11,7 +22,7 @@ import {
   TruckIcon,
   UserIcon,
 } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { PageHeader } from '@/components/page-header';
 import { PageError, PageLoading } from '@/components/page-state';
@@ -21,7 +32,12 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format';
 import { useUiStore } from '@/stores/ui-store';
-import { useOrder } from './api';
+import { useOrder, useRetryReservation } from './api';
+import { ActionError } from './components/action-error';
+import { CancelPanel } from './components/cancel-panel';
+import { ContactAttemptPanel } from './components/contact-attempt-panel';
+import { DepositPanel } from './components/deposit-panel';
+import { LatestAttempt } from './components/latest-attempt';
 import { OrderBadge } from './components/order-badge';
 import { OrderTimeline } from './components/order-timeline';
 import { orderMessages } from './messages';
@@ -67,19 +83,79 @@ function Row({ label, children }: { label: ReactNode; children: ReactNode }) {
 }
 
 /**
- * US2: one order as staff see it (FR-006–FR-008): customer, address, lines
- * with their snapshots, the money as the store computed it, deposit and
- * collection read-only, shipments, and the timeline.
+ * The quantity each line's variant needs over the order's open lines, when
+ * the store has less available (research.md R10). Keyed by line id.
  */
-export function OrderDetailPage({ canEdit }: { canEdit: boolean }) {
+function shortLines(order: OrderDetail): Map<string, number> {
+  const wanted = new Map<string, number>();
+  for (const line of order.lines)
+    if (line.lineStatus === 'Open')
+      wanted.set(
+        line.variantId,
+        (wanted.get(line.variantId) ?? 0) + line.quantity,
+      );
+  const short = new Map<string, number>();
+  for (const line of order.lines)
+    if (
+      line.lineStatus === 'Open' &&
+      line.available !== null &&
+      line.available < (wanted.get(line.variantId) ?? 0)
+    )
+      short.set(line.id, line.available);
+  return short;
+}
+
+/**
+ * Specs 006 US2 and 007: one order as staff see it: customer, address, lines
+ * with their snapshots, the money as the store computed it, shipments, and
+ * the timeline. Week 7 adds the call, deposit, reservation, and cancellation
+ * actions that `orderActions` offers for the member's permissions.
+ */
+export function OrderDetailPage({
+  canEdit,
+  permissions = [],
+}: {
+  canEdit: boolean;
+  permissions?: readonly PermissionKey[];
+}) {
   const { id = '' } = useParams();
   const locale = useUiStore((state) => state.locale);
   const t = orderMessages(locale);
   const order = useOrder(id);
+  const retry = useRetryReservation(id);
+  const [notice, setNotice] = useState<OrderActionResult | null>(null);
 
   if (order.isPending) return <PageLoading />;
   if (order.isError) return <PageError onRetry={() => void order.refetch()} />;
   const data: OrderDetail = order.data;
+  const actions = orderActions(
+    {
+      orderStatus: data.orderStatus,
+      depositStatus: data.deposit.status,
+      confirmed: data.contact.confirmed,
+      hasShipment: data.hasShipment,
+    },
+    permissions,
+  );
+  const short = shortLines(data);
+  const done = (result: OrderActionResult) => {
+    retry.reset();
+    setNotice(result);
+  };
+  const retryReservation = () => {
+    setNotice(null);
+    retry.mutate({ expectedUpdatedAt: data.updatedAt }, { onSuccess: done });
+  };
+  const lineLabel = (lineId: string) => {
+    const line = data.lines.find((item) => item.id === lineId);
+    if (!line) return t.common.none;
+    const variant = [line.size, line.color].filter(Boolean).join(' / ');
+    return variant ? `${line.productName} (${variant})` : line.productName;
+  };
+  const failedOutcome =
+    notice?.outcome === 'shortage' || notice?.outcome === 'not_for_sale';
+  const showConfirmation =
+    data.orderStatus === 'AwaitingConfirmation' || data.contact.latest !== null;
   const money = (amount: string) => formatMoney(amount, locale);
   const none = <span className="text-muted-foreground">{t.common.none}</span>;
   const customer = data.customer;
@@ -139,8 +215,76 @@ export function OrderDetailPage({ canEdit }: { canEdit: boolean }) {
         </section>
       ) : null}
 
+      {notice ? (
+        <Alert
+          role="status"
+          variant={failedOutcome ? 'destructive' : 'default'}
+        >
+          {failedOutcome ? (
+            <CircleAlertIcon aria-hidden />
+          ) : (
+            <CircleCheckIcon aria-hidden />
+          )}
+          <AlertDescription className="grid gap-1">
+            <span>{t.outcomes[notice.outcome]}</span>
+            {notice.lines.length > 0 ? (
+              <ul aria-label={t.actions.shortLines} className="grid gap-0.5">
+                {notice.lines.map((line) => (
+                  <li key={line.orderItemId}>
+                    {t.actions.shortLine(
+                      lineLabel(line.orderItemId),
+                      formatNumber(line.wanted, locale),
+                      formatNumber(line.available, locale),
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-6 *:min-w-0">
+          {showConfirmation ? (
+            <Section icon={PhoneCallIcon} title={t.actions.confirmation}>
+              <div className="grid gap-4">
+                <LatestAttempt attempt={data.contact.latest} />
+                {actions.has('retryReservation') ? (
+                  <div className="grid gap-2">
+                    {retry.isError ? (
+                      <ActionError
+                        error={retry.error}
+                        onRetry={retryReservation}
+                      />
+                    ) : null}
+                    <div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={retry.isPending}
+                        onClick={retryReservation}
+                      >
+                        {retry.isPending ? (
+                          <Loader2Icon className="animate-spin" aria-hidden />
+                        ) : null}
+                        {retry.isPending ? t.actions.retrying : t.actions.retry}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+                {actions.has('recordAttempt') ? (
+                  <ContactAttemptPanel
+                    key={data.id}
+                    order={data}
+                    canDeposit={permissions.includes('orders.deposit')}
+                    onDone={done}
+                  />
+                ) : null}
+              </div>
+            </Section>
+          ) : null}
+
           <Section icon={ListIcon} title={t.detail.lines}>
             <div className="-mx-5 -my-5 overflow-x-auto">
               <table className="w-full text-sm">
@@ -195,6 +339,13 @@ export function OrderDetailPage({ canEdit }: { canEdit: boolean }) {
                             ) : null}
                             {!line.forSale && !removed ? (
                               <span>{t.detail.notForSale}</span>
+                            ) : null}
+                            {short.has(line.id) ? (
+                              <Badge variant="destructive">
+                                {t.actions.available(
+                                  formatNumber(short.get(line.id) ?? 0, locale),
+                                )}
+                              </Badge>
                             ) : null}
                           </div>
                         </td>
@@ -270,15 +421,26 @@ export function OrderDetailPage({ canEdit }: { canEdit: boolean }) {
               <Row label={t.detail.total}>{money(data.total)}</Row>
               <Row label={t.detail.balanceDue}>{money(data.balanceDue)}</Row>
               <div className="my-1 border-t" />
-              <Row label={t.detail.deposit}>
-                {t.deposit[data.deposit.status]}
-                {data.deposit.amount ? ` · ${money(data.deposit.amount)}` : ''}
-              </Row>
               <Row label={t.detail.collection}>
                 {t.collection[data.collection.status]}
               </Row>
             </dl>
           </Section>
+
+          <Section icon={WalletIcon} title={t.actions.depositTitle}>
+            <DepositPanel
+              key={data.id}
+              order={data}
+              actions={actions}
+              onDone={done}
+            />
+          </Section>
+
+          {actions.has('cancel') ? (
+            <Section icon={XCircleIcon} title={t.actions.cancelTitle}>
+              <CancelPanel key={data.id} order={data} onDone={done} />
+            </Section>
+          ) : null}
 
           <Section icon={TruckIcon} title={t.detail.shipments}>
             {data.shipments.length === 0 ? (

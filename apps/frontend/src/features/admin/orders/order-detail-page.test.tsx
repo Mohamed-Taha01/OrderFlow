@@ -1,9 +1,23 @@
-import type { OrderDetail, OrderLineView } from '@orderflow/shared';
+import type {
+  OrderDetail,
+  OrderLineView,
+  PermissionKey,
+} from '@orderflow/shared';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '@/lib/format';
 import { answerFetch, renderPage } from '@/test/render';
 import { OrderDetailPage } from './order-detail-page';
+import {
+  actionResult,
+  answerInTurn,
+  ORDER_ID,
+  sent,
+  testLine,
+  testOrder,
+  UPDATED_AT,
+} from './test-order';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -24,6 +38,7 @@ const line = (extra: Partial<OrderLineView> = {}): OrderLineView => ({
   lineTotal: '700.00',
   lineStatus: 'Open',
   forSale: true,
+  available: null,
   ...extra,
 });
 
@@ -64,7 +79,17 @@ const detail = (extra: Partial<OrderDetail> = {}): OrderDetail => ({
   shippingFee: '50.00',
   total: '1050.00',
   balanceDue: '1050.00',
-  deposit: { status: 'NotRequested', amount: null },
+  deposit: {
+    status: 'NotRequested',
+    amount: null,
+    channel: null,
+    reference: null,
+    receivedBy: null,
+    receivedAt: null,
+    disposition: null,
+  },
+  contact: { confirmed: false, latest: null },
+  hasShipment: false,
   collection: { status: 'Pending' },
   shipments: [],
   timeline: [
@@ -354,5 +379,257 @@ describe('OrderDetailPage', () => {
     expect(items[7]).toContain('regular');
     expect(items[8]).toContain('Awaiting confirmation');
     expect(items.join(' ')).not.toMatch(/_edited|line_|status_changed/);
+  });
+});
+
+describe('OrderDetailPage, week 7', () => {
+  const page = (
+    _order: OrderDetail,
+    permissions: PermissionKey[] = [],
+    locale: 'ar' | 'en' = 'ar',
+  ) =>
+    renderPage(<OrderDetailPage canEdit={false} permissions={permissions} />, {
+      path: `/orders/${ORDER_ID}`,
+      route: '/orders/:id',
+      locale,
+    });
+  const at = '2026-12-18T10:06:00.000Z';
+  const member = { kind: 'member' as const, email: 'sara@example.com' };
+
+  it('shows the week-7 timeline events', async () => {
+    answerFetch(
+      200,
+      testOrder({
+        timeline: [
+          {
+            at,
+            actor: member,
+            event: 'contact_attempt',
+            lineId: null,
+            from: null,
+            to: 'NoAnswer',
+            reason: 'جرس',
+          },
+          {
+            at,
+            actor: member,
+            event: 'reservation_refused',
+            lineId: 'l1',
+            from: '2',
+            to: 'Shortage',
+            reason: '1',
+          },
+          {
+            at,
+            actor: member,
+            event: 'deposit_requested',
+            lineId: null,
+            from: 'NotRequested',
+            to: 'AwaitingTransfer',
+            reason: '250.00',
+          },
+          {
+            at,
+            actor: member,
+            event: 'deposit_received',
+            lineId: null,
+            from: 'AwaitingTransfer',
+            to: 'Received',
+            reason: '250.00',
+          },
+          {
+            at,
+            actor: member,
+            event: 'reserved',
+            lineId: 'l1',
+            from: null,
+            to: 'Active',
+            reason: null,
+          },
+          {
+            at,
+            actor: member,
+            event: 'released',
+            lineId: 'l1',
+            from: 'Active',
+            to: 'Released',
+            reason: null,
+          },
+          {
+            at,
+            actor: member,
+            event: 'status_changed',
+            lineId: null,
+            from: 'Ready',
+            to: 'Cancelled',
+            reason: 'customer_refused',
+          },
+          {
+            at,
+            actor: member,
+            event: 'deposit_disposition',
+            lineId: null,
+            from: null,
+            to: 'Kept',
+            reason: 'اتفاق',
+          },
+        ],
+      }),
+    );
+    page(testOrder());
+    const timeline = await screen.findByRole('region', { name: 'سجل الطلب' });
+    const items = within(timeline).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('محاولة تواصل: لم يرد');
+    expect(items[0]).toHaveTextContent('جرس');
+    expect(items[1]).toHaveTextContent(
+      'لم يُحجز قميص كتان (M / أسود): مطلوب ٢، المتاح ١',
+    );
+    expect(items[2].textContent).toContain(
+      `طُلب عربون ${formatMoney('250.00', 'ar')}`,
+    );
+    expect(items[3].textContent).toContain('استُلم العربون');
+    expect(items[4]).toHaveTextContent('حُجز المخزون: قميص كتان');
+    expect(items[5]).toHaveTextContent('حُرّر المخزون: قميص كتان');
+    expect(items[6]).toHaveTextContent('العميل رفض');
+    expect(items[7]).toHaveTextContent('العربون: احتُفظ به');
+  });
+
+  it('marks a line short of stock and offers to reserve again', async () => {
+    const short = testOrder({
+      contact: { confirmed: true, latest: null },
+      lines: [
+        testLine({ quantity: 1, available: 1 }),
+        testLine({
+          id: 'l2',
+          quantity: 1,
+          available: 1,
+          unitPrice: '300.00',
+          priceReason: 'خصم',
+        }),
+        testLine({
+          id: 'l3',
+          variantId: 'v3',
+          sku: 'PANTS',
+          quantity: 1,
+          available: 4,
+        }),
+      ],
+    });
+    const fetch = answerInTurn(
+      [200, short],
+      [
+        200,
+        actionResult('shortage', short, [
+          { orderItemId: 'l1', wanted: 2, available: 1 },
+        ]),
+      ],
+    );
+    const user = userEvent.setup();
+    page(short, ['orders.confirm']);
+    const lines = await screen.findByRole('region', { name: 'البنود' });
+    // One variant on two lines: 2 wanted, 1 available, both lines marked.
+    expect(within(lines).getAllByText('المتاح ١ فقط')).toHaveLength(2);
+
+    await user.click(
+      screen.getByRole('button', { name: 'حاول الحجز مرة أخرى' }),
+    );
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('المخزون لا يكفي');
+    expect(
+      within(status).getByRole('list', { name: 'بنود لا يكفيها المخزون' }),
+    ).toHaveTextContent('قميص كتان (M / أسود): مطلوب ٢، المتاح ١');
+    expect(sent(fetch, 1)).toEqual({
+      method: 'POST',
+      url: `/api/admin/orders/${ORDER_ID}/reservation`,
+      body: { expectedUpdatedAt: UPDATED_AT },
+    });
+  });
+
+  it('does not offer to reserve again before a confirmed call', async () => {
+    answerFetch(200, testOrder());
+    page(testOrder(), ['orders.confirm']);
+    await screen.findByRole('region', { name: 'آخر محاولة' });
+    expect(
+      screen.queryByRole('button', { name: 'حاول الحجز مرة أخرى' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows the latest attempt at the top', async () => {
+    answerFetch(
+      200,
+      testOrder({
+        contact: {
+          confirmed: false,
+          latest: {
+            result: 'WrongNumber',
+            notes: 'الرقم ناقص',
+            at,
+            by: { email: 'sara@example.com' },
+          },
+        },
+      }),
+    );
+    page(testOrder());
+    const latest = await screen.findByRole('region', { name: 'آخر محاولة' });
+    expect(latest).toHaveTextContent('رقم خاطئ');
+    expect(latest).toHaveTextContent('الرقم ناقص');
+    expect(within(latest).getByText('sara@example.com')).toHaveAttribute(
+      'dir',
+      'ltr',
+    );
+  });
+
+  it('says the order changed when the action meets a newer version', async () => {
+    const newer = testOrder({
+      updatedAt: at,
+      contact: { confirmed: true, latest: null },
+    });
+    answerInTurn(
+      [200, testOrder({ contact: { confirmed: true, latest: null } })],
+      [409, { code: 'order_stale', message: 'x', order: newer }],
+    );
+    const user = userEvent.setup();
+    page(testOrder(), ['orders.confirm']);
+    await user.click(
+      await screen.findByRole('button', { name: 'حاول الحجز مرة أخرى' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'تغيّر الطلب منذ فتحته',
+    );
+  });
+
+  it('follows the locale in English: direction, texts, and ltr amounts', async () => {
+    answerFetch(
+      200,
+      testOrder({
+        contact: { confirmed: true, latest: null },
+        deposit: {
+          status: 'AwaitingTransfer',
+          amount: '250.00',
+          channel: 'InstaPay',
+          reference: 'TX-7',
+          receivedBy: null,
+          receivedAt: null,
+          disposition: null,
+        },
+      }),
+    );
+    page(
+      testOrder(),
+      ['orders.confirm', 'orders.deposit', 'orders.cancel'],
+      'en',
+    );
+    expect(
+      await screen.findByRole('form', { name: 'Customer confirmation' }),
+    ).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute('dir', 'ltr');
+    const deposit = screen.getByRole('region', { name: 'Deposit' });
+    expect(within(deposit).getByText('TX-7')).toHaveAttribute('dir', 'ltr');
+    expect(
+      within(deposit).getByRole('button', { name: 'Deposit received' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Cancel order' }),
+    ).toBeInTheDocument();
   });
 });

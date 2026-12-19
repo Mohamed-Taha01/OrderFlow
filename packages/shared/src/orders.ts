@@ -4,6 +4,10 @@ import { egyptianPhoneSchema } from './phone';
 import type { StaffBadge } from './status/display';
 import {
   type CollectionStatus,
+  CONTACT_RESULTS,
+  type ContactResult,
+  DEPOSIT_DISPOSITIONS,
+  type DepositDisposition,
   type DepositStatus,
   type LineStatus,
   ORDER_SOURCES,
@@ -247,6 +251,114 @@ export const customerLookupQuerySchema = z.object({
 export type CustomerLookupQuery = z.output<typeof customerLookupQuerySchema>;
 
 // ---------------------------------------------------------------------------
+// Confirmation, deposit, and cancellation (specs/007-order-confirmation
+// contracts/shared.md, data-model.md § Validation)
+// ---------------------------------------------------------------------------
+
+const expectedUpdatedAtSchema = z.iso.datetime({ message: 'required' });
+
+/** A deposit: more than zero, two decimals at most, normalized to two decimals. */
+const depositAmountSchema = manualPriceSchema.refine(
+  (value) => Number(value) > 0,
+  { message: 'money_invalid' },
+);
+
+export const depositInputSchema = z.object({
+  amount: depositAmountSchema,
+  channel: requiredText(1, 60),
+  reference: optionalText(100),
+});
+export type DepositInput = z.output<typeof depositInputSchema>;
+
+const dispositionSchema = z
+  .enum(DEPOSIT_DISPOSITIONS, { message: 'invalid_disposition' })
+  .nullish()
+  .transform((value) => value ?? null);
+
+/** The body of every action that carries nothing else (reservation, withdraw, receive). */
+export const orderActionSchema = z.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
+});
+export type OrderActionInput = z.input<typeof orderActionSchema>;
+export type OrderActionBody = z.output<typeof orderActionSchema>;
+
+/**
+ * One call. A deposit request goes only with `Confirmed`; a disposition only
+ * with `Refused`, for a deposit already received (E-18).
+ */
+export const contactAttemptSchema = z
+  .object({
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+    result: z.enum(CONTACT_RESULTS, { message: 'invalid_result' }),
+    notes: optionalText(500),
+    deposit: depositInputSchema.nullish().transform((value) => value ?? null),
+    disposition: dispositionSchema,
+    dispositionNote: optionalText(200),
+  })
+  .superRefine((body, ctx) => {
+    if (body.deposit && body.result !== 'Confirmed') {
+      ctx.addIssue({ code: 'custom', message: 'not_allowed', path: ['deposit'] });
+    }
+    if (body.disposition && body.result !== 'Refused') {
+      ctx.addIssue({ code: 'custom', message: 'not_allowed', path: ['disposition'] });
+    }
+  });
+export type ContactAttemptInput = z.input<typeof contactAttemptSchema>;
+export type ContactAttemptBody = z.output<typeof contactAttemptSchema>;
+
+export const setDepositSchema = orderActionSchema.extend(depositInputSchema.shape);
+export type SetDepositInput = z.input<typeof setDepositSchema>;
+export type SetDepositBody = z.output<typeof setDepositSchema>;
+
+export const cancelOrderSchema = z.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
+  reason: requiredText(1, 200),
+  disposition: dispositionSchema,
+  dispositionNote: optionalText(200),
+});
+export type CancelOrderInput = z.input<typeof cancelOrderSchema>;
+export type CancelOrderBody = z.output<typeof cancelOrderSchema>;
+
+export type OrderActionOutcome =
+  | 'ready'
+  | 'awaiting_deposit'
+  | 'shortage'
+  | 'not_for_sale'
+  | 'recorded'
+  | 'updated'
+  | 'cancelled';
+
+/** A line the reservation could not take, and why (research.md R5). */
+export interface ReservationProblemLine {
+  orderItemId: string;
+  wanted: number;
+  available: number;
+}
+
+export interface OrderActionResult {
+  outcome: OrderActionOutcome;
+  lines: ReservationProblemLine[];
+  order: OrderDetail;
+}
+
+export interface ContactAttemptView {
+  result: ContactResult;
+  notes: string | null;
+  at: string;
+  by: { email: string };
+}
+
+export interface DepositView {
+  status: DepositStatus;
+  amount: string | null;
+  channel: string | null;
+  reference: string | null;
+  receivedBy: { email: string } | null;
+  receivedAt: string | null;
+  disposition: DepositDisposition | null;
+}
+
+// ---------------------------------------------------------------------------
 // Completeness (research.md R3)
 // ---------------------------------------------------------------------------
 
@@ -304,6 +416,11 @@ export interface OrderLineView {
   lineStatus: LineStatus;
   /** Whether the variant can still be added to an order today. */
   forSale: boolean;
+  /**
+   * Physical minus reserved for an open line while the order awaits
+   * confirmation, otherwise null (specs/007-order-confirmation research.md R10).
+   */
+  available: number | null;
 }
 
 export type TimelineEvent =
@@ -315,7 +432,16 @@ export type TimelineEvent =
   | 'line_added'
   | 'line_removed'
   | 'line_quantity_changed'
-  | 'line_price_changed';
+  | 'line_price_changed'
+  | 'contact_attempt'
+  | 'reserved'
+  | 'released'
+  | 'reservation_refused'
+  | 'deposit_requested'
+  | 'deposit_corrected'
+  | 'deposit_withdrawn'
+  | 'deposit_received'
+  | 'deposit_disposition';
 
 export type TimelineActor =
   { kind: 'member'; email: string } | { kind: 'customer' };
@@ -356,9 +482,12 @@ export interface OrderDetail {
   shippingFee: string;
   total: string;
   balanceDue: string;
-  deposit: { status: DepositStatus; amount: string | null };
+  deposit: DepositView;
+  /** Whether a `Confirmed` call exists, and the newest call. */
+  contact: { confirmed: boolean; latest: ContactAttemptView | null };
   collection: { status: CollectionStatus };
   shipments: { id: string; status: ShipmentStatus; createdAt: string }[];
+  hasShipment: boolean;
   timeline: TimelineEntry[];
   /** `Draft` or `AwaitingConfirmation`: customer, address, and lines may change. */
   editable: boolean;

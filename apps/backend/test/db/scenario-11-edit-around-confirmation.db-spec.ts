@@ -165,7 +165,7 @@ describe('Scenario 11: editing around confirmation', () => {
     });
   });
 
-  it.skip('refuses the edit after a real confirmation (due week 7)', async () => {
+  it('refuses the edit after a real confirmation', async () => {
     await inTransaction(async (client) => {
       const store = await createStore(client);
       const moderator = await createUser(client);
