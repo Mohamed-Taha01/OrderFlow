@@ -21,5 +21,7 @@ import { OrdersService } from './orders.service';
   imports: [CatalogModule, StoresModule, MembersModule],
   controllers: [OrdersPublicController, OrdersAdminController, CustomersAdminController],
   providers: [OrdersService, OrderRegisterService, ManualOrdersService, OrderConfirmationService],
+  // The fulfillment module reads orders through the register (specs/008-ready-list-picking R2).
+  exports: [OrderRegisterService],
 })
 export class OrdersModule {}

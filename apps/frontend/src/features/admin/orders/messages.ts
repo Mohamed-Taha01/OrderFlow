@@ -8,15 +8,13 @@ import type {
   OrderActionOutcome,
   OrderSource,
   OrderStatus,
-  StaffBadge,
   TimelineEvent,
 } from '@orderflow/shared';
 import { codeMessage } from '@/lib/error-messages';
 import type { Locale } from '@/stores/ui-store';
 
 /**
- * Text of the admin order screens (specs/006-admin-orders). Badges,
- * statuses, sources, missing items, and timeline events are keyed by the
+ * Text of the admin order screens (specs/006-admin-orders). Statuses, sources, missing items, and timeline events are keyed by the
  * shared keys (E-09). Error codes from the shared schemas and
  * contracts/http-api.md are under `codes`; `orderCodeMessage` falls back to
  * the app-wide table.
@@ -92,6 +90,9 @@ const ar = {
     notForSale: 'لم يعد معروضًا للبيع',
     quantity: 'الكمية',
     lockedNote: 'لا يمكن تعديل بيانات العميل والعنوان والبنود بعد تأكيد الطلب.',
+    preparer: 'يجهّزه',
+    preparerSince: 'منذ',
+    preparationLink: 'شاشة التجهيز',
   },
   form: {
     newTitle: 'طلب جديد',
@@ -133,19 +134,6 @@ const ar = {
       checking: 'جار البحث عن العميل',
     },
   },
-  badges: {
-    cancelled: 'ملغي',
-    delivered: 'تم التسليم',
-    on_hold: 'معلّق',
-    delivery_failed: 'فشل التوصيل',
-    partially_shipped: 'شُحن جزئيًا',
-    out_for_delivery: 'خرج للتوصيل',
-    in_fulfillment: 'جاري التجهيز',
-    ready: 'جاهز للتجهيز',
-    awaiting_deposit: 'بانتظار العربون',
-    awaiting_confirmation: 'بانتظار التأكيد',
-    draft: 'مسودة',
-  } satisfies ByKey<StaffBadge>,
   statuses: {
     Draft: 'مسودة',
     AwaitingConfirmation: 'بانتظار التأكيد',
@@ -270,6 +258,11 @@ const ar = {
     deposit_withdrawn: 'سُحب طلب العربون',
     deposit_received: (amount: string) => `استُلم العربون ${amount}`,
     deposit_disposition: (disposition: string) => `العربون: ${disposition}`,
+    preparation_taken_over: (from: string, to: string) => `انتقل التجهيز من ${from} إلى ${to}`,
+    line_picked: (name: string, picked: string, expected: string) => `جُهّز ${name}: ${picked} من ${expected}`,
+    line_short: (name: string, picked: string, expected: string) =>
+      `نقص في ${name}: الموجود ${picked} من ${expected}`,
+    line_held: (name: string) => `عُلّق بند: ${name}`,
     byCustomer: 'العميل',
   } satisfies Record<TimelineEvent | 'byCustomer', unknown>,
   codes: {
@@ -384,6 +377,9 @@ const en: OrderMessages = {
     quantity: 'Qty',
     lockedNote:
       'Customer, address, and lines cannot change after the order is confirmed.',
+    preparer: 'Prepared by',
+    preparerSince: 'since',
+    preparationLink: 'Preparation',
   },
   form: {
     newTitle: 'New order',
@@ -424,19 +420,6 @@ const en: OrderMessages = {
       new: 'New customer',
       checking: 'Looking up the customer',
     },
-  },
-  badges: {
-    cancelled: 'Cancelled',
-    delivered: 'Delivered',
-    on_hold: 'On hold',
-    delivery_failed: 'Delivery failed',
-    partially_shipped: 'Partially shipped',
-    out_for_delivery: 'Out for delivery',
-    in_fulfillment: 'In fulfillment',
-    ready: 'Ready for fulfillment',
-    awaiting_deposit: 'Awaiting deposit',
-    awaiting_confirmation: 'Awaiting confirmation',
-    draft: 'Draft',
   },
   statuses: {
     Draft: 'Draft',
@@ -566,6 +549,11 @@ const en: OrderMessages = {
     deposit_withdrawn: 'Deposit request withdrawn',
     deposit_received: (amount: string) => `Deposit of ${amount} received`,
     deposit_disposition: (disposition: string) => `Deposit: ${disposition}`,
+    preparation_taken_over: (from: string, to: string) => `Preparation moved from ${from} to ${to}`,
+    line_picked: (name: string, picked: string, expected: string) => `${name} picked: ${picked} of ${expected}`,
+    line_short: (name: string, picked: string, expected: string) =>
+      `${name} short: found ${picked} of ${expected}`,
+    line_held: (name: string) => `Line held: ${name}`,
     byCustomer: 'Customer',
   },
   codes: {

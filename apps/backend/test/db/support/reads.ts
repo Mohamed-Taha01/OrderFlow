@@ -42,6 +42,15 @@ export async function lineStatuses(
   return rows.map((r) => r.line_status);
 }
 
+/** One line's status, for orders whose lines share a creation time. */
+export async function lineStatus(client: PoolClient, orderItemId: string): Promise<string> {
+  const { rows } = await client.query<{ line_status: string }>(
+    'SELECT line_status FROM order_items WHERE id = $1',
+    [orderItemId],
+  );
+  return rows[0].line_status;
+}
+
 export async function historyOf(client: PoolClient, orderId: string) {
   const { rows } = await client.query<{
     subject: string;

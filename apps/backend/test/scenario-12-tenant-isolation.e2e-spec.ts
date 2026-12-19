@@ -311,6 +311,45 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
       expect(await snapshot()).toEqual(before);
     });
 
+    it("the five week-8 routes on B's order or line answer 404 like an unknown id and write nothing in B (specs/008 FR-019)", async () => {
+      const { a, b, ownA, orderOfB, lineOfB } = await twoStoresWithOrders();
+      // B's order waits on the ready list (set up as the owner role).
+      await t.db.query(`UPDATE orders SET order_status = 'Ready' WHERE id = $1`, [orderOfB.id]);
+      const ownOrder = await insertOrder(t.db, a.storeId, { lines: [{ variantId: ownA.variantIds[0], quantity: 1 }] });
+      const snapshot = async () => {
+        const { rows } = await t.db.query(
+          `SELECT o.order_status, o.preparation_started_by, o.updated_at,
+                  (SELECT count(*)::int FROM picking_records p JOIN order_items i ON i.id = p.order_item_id
+                    WHERE i.order_id = o.id) AS picks
+             FROM orders o WHERE o.id = $1`,
+          [orderOfB.id],
+        );
+        return { row: rows[0] as unknown, counts: await countAll(t.db, b.storeId) };
+      };
+      const before = await snapshot();
+
+      const ready = (await a.agent.get('/api/admin/fulfillment/ready').expect(200)).body as Page<{ id: string }>;
+      expect(ready.items.map((row) => row.id)).not.toContain(orderOfB.id);
+
+      const base = '/api/admin/fulfillment/orders';
+      const routes: [string, 'get' | 'post', object | undefined][] = [
+        ['', 'get', undefined],
+        ['/start', 'post', {}],
+        ['/takeover', 'post', {}],
+      ];
+      for (const [path, method, body] of routes) {
+        const foreign = await a.agent[method](`${base}/${orderOfB.id}${path}`).send(body).expect(404);
+        const unknown = await a.agent[method](`${base}/${randomUUID()}${path}`).send(body).expect(404);
+        expect(foreign.body).toEqual(unknown.body);
+        expect(foreign.body.code).toBe('order_not_found');
+      }
+      const pick = { pickedQuantity: 1 };
+      await a.agent.post(`${base}/${orderOfB.id}/lines/${lineOfB}/pick`).send(pick).expect(404);
+      const foreignLine = await a.agent.post(`${base}/${ownOrder.id}/lines/${lineOfB}/pick`).send(pick).expect(404);
+      expect(foreignLine.body.code).toBe('line_not_found');
+      expect(await snapshot()).toEqual(before);
+    });
+
     it("B's customer phone looks like a new customer under A (US6)", async () => {
       const { a } = await twoStoresWithOrders();
       const lookup = await a.agent.get(`/api/admin/customers/lookup?phone=${encodeURIComponent('01512345678')}`).expect(200);

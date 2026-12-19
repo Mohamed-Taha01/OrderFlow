@@ -14,3 +14,4 @@ export * from './storefront';
 export * from './governorates';
 export * from './checkout';
 export * from './orders';
+export * from './fulfillment';

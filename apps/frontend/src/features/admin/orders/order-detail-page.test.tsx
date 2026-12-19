@@ -61,6 +61,7 @@ const detail = (extra: Partial<OrderDetail> = {}): OrderDetail => ({
     landmark: null,
   },
   notes: null,
+  preparation: null,
   lines: [
     line(),
     line({
@@ -631,5 +632,69 @@ describe('OrderDetailPage, week 7', () => {
     expect(
       screen.getByRole('button', { name: 'Cancel order' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('OrderDetailPage, week 8 (specs/008-ready-list-picking)', () => {
+  const at = '2026-12-19T09:05:00.000Z';
+  const member = { kind: 'member' as const, email: 'sara@example.com' };
+  const open = (locale: 'ar' | 'en' = 'ar') =>
+    renderPage(<OrderDetailPage canEdit={false} permissions={[]} />, {
+      path: `/orders/${ORDER_ID}`,
+      route: '/orders/:id',
+      locale,
+    });
+  const inFulfillment = (extra: Partial<OrderDetail> = {}) =>
+    testOrder({
+      orderStatus: 'InFulfillment',
+      badge: 'in_fulfillment',
+      editable: false,
+      contact: { confirmed: true, latest: null },
+      preparation: { by: { id: 'u2', email: 'ali@example.com' }, since: at },
+      timeline: [
+        { at, actor: member, event: 'preparation_taken_over', lineId: null, from: 'sara@example.com', to: 'ali@example.com', reason: null },
+        { at, actor: member, event: 'line_picked', lineId: 'l1', from: '2', to: 'Picked', reason: '2' },
+        { at, actor: member, event: 'line_short', lineId: 'l1', from: '2', to: 'Short', reason: '1' },
+        { at, actor: member, event: 'line_held', lineId: 'l1', from: 'Open', to: 'Held', reason: 'short_pick' },
+      ],
+      ...extra,
+    });
+
+  it('shows the preparer, a link to the preparation screen, and the preparation events', async () => {
+    answerFetch(200, inFulfillment());
+    open();
+    expect(await screen.findByText('ali@example.com')).toBeInTheDocument();
+    expect(screen.getByText(/يجهّزه/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'شاشة التجهيز' })).toHaveAttribute(
+      'href',
+      `/fulfillment/orders/${ORDER_ID}`,
+    );
+    const timeline = screen.getByRole('region', { name: 'سجل الطلب' });
+    const items = within(timeline).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('انتقل التجهيز من sara@example.com إلى ali@example.com');
+    expect(items[1]).toHaveTextContent(/جُهّز قميص كتان.*: ٢ من ٢/);
+    expect(items[2]).toHaveTextContent(/نقص في قميص كتان.*: الموجود ١ من ٢/);
+    expect(items[3]).toHaveTextContent('عُلّق بند: قميص كتان');
+  });
+
+  it('offers no preparation link before the order is Ready', async () => {
+    answerFetch(200, testOrder());
+    open();
+    expect(await screen.findByRole('region', { name: 'سجل الطلب' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'شاشة التجهيز' })).toBeNull();
+    expect(screen.queryByText(/يجهّزه/)).toBeNull();
+  });
+
+  it('tells the same in English', async () => {
+    answerFetch(200, inFulfillment());
+    open('en');
+    expect(await screen.findByRole('link', { name: 'Preparation' })).toBeInTheDocument();
+    expect(screen.getByText(/Prepared by/)).toBeInTheDocument();
+    const timeline = screen.getByRole('region', { name: 'Timeline' });
+    const items = within(timeline).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Preparation moved from sara@example.com to ali@example.com');
+    expect(items[1]).toHaveTextContent(/picked: 2 of 2/);
+    expect(items[2]).toHaveTextContent(/short: found 1 of 2/);
+    expect(items[3]).toHaveTextContent(/Line held: /);
   });
 });

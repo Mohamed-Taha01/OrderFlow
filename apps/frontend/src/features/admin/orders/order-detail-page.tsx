@@ -18,6 +18,7 @@ import {
   ListIcon,
   LockIcon,
   type LucideIcon,
+  PackageOpenIcon,
   PencilIcon,
   TruckIcon,
   UserIcon,
@@ -38,7 +39,7 @@ import { CancelPanel } from './components/cancel-panel';
 import { ContactAttemptPanel } from './components/contact-attempt-panel';
 import { DepositPanel } from './components/deposit-panel';
 import { LatestAttempt } from './components/latest-attempt';
-import { OrderBadge } from './components/order-badge';
+import { OrderBadge } from '@/components/order-badge';
 import { OrderTimeline } from './components/order-timeline';
 import { orderMessages } from './messages';
 
@@ -158,6 +159,8 @@ export function OrderDetailPage({
     data.orderStatus === 'AwaitingConfirmation' || data.contact.latest !== null;
   const money = (amount: string) => formatMoney(amount, locale);
   const none = <span className="text-muted-foreground">{t.common.none}</span>;
+  // specs/008-ready-list-picking: the preparation screen, by route only.
+  const preparable = data.orderStatus === 'Ready' || data.orderStatus === 'InFulfillment';
   const customer = data.customer;
   const governorate = customer.governorate
     ? (governorateName(customer.governorate, locale) ?? customer.governorate)
@@ -178,16 +181,36 @@ export function OrderDetailPage({
         }
         description={`${t.detail.createdAt} ${formatDateTime(data.createdAt, locale)}`}
         actions={
-          canEdit && data.editable ? (
-            <Button asChild variant="outline">
-              <Link to={`/orders/${data.id}/edit`}>
-                <PencilIcon aria-hidden />
-                {t.common.edit}
-              </Link>
-            </Button>
-          ) : null
+          <>
+            {canEdit && data.editable ? (
+              <Button asChild variant="outline">
+                <Link to={`/orders/${data.id}/edit`}>
+                  <PencilIcon aria-hidden />
+                  {t.common.edit}
+                </Link>
+              </Button>
+            ) : null}
+            {preparable ? (
+              <Button asChild variant="outline">
+                <Link to={`/fulfillment/orders/${data.id}`}>
+                  <PackageOpenIcon aria-hidden />
+                  {t.detail.preparationLink}
+                </Link>
+              </Button>
+            ) : null}
+          </>
         }
       />
+
+      {data.preparation ? (
+        <p className="text-sm text-muted-foreground">
+          {t.detail.preparer}{' '}
+          <span dir="ltr" className="font-medium text-foreground">
+            {data.preparation.by.email}
+          </span>{' '}
+          · {t.detail.preparerSince} {formatDateTime(data.preparation.since, locale)}
+        </p>
+      ) : null}
 
       {!data.editable ? (
         <Alert>

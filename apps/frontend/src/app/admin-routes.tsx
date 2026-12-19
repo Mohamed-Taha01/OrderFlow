@@ -1,5 +1,5 @@
 import { PERMISSION_KEYS, type Me, type PermissionKey } from '@orderflow/shared'
-import { ClipboardListIcon, FolderTreeIcon, LayoutDashboardIcon, LockIcon, PackageCheckIcon, PackageIcon, UsersIcon } from 'lucide-react'
+import { ClipboardCheckIcon, ClipboardListIcon, FolderTreeIcon, LayoutDashboardIcon, LockIcon, PackageCheckIcon, PackageIcon, UsersIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { PageError, PageLoading } from '@/components/page-state'
@@ -13,6 +13,9 @@ import { SignInPage } from '@/features/admin/auth/sign-in-page'
 import { VerifyEmailPage } from '@/features/admin/auth/verify-email-page'
 import { CreateStorePage } from '@/features/admin/stores/create-store-page'
 import { MembersPage } from '@/features/admin/members/members-page'
+import { fulfillmentMessages } from '@/features/admin/fulfillment/messages'
+import { PreparationPage } from '@/features/admin/fulfillment/preparation-page'
+import { ReadyListPage } from '@/features/admin/fulfillment/ready-list-page'
 import { orderMessages } from '@/features/admin/orders/messages'
 import { OrderDetailPage } from '@/features/admin/orders/order-detail-page'
 import { EditOrderPage, NewOrderPage } from '@/features/admin/orders/order-form-page'
@@ -72,6 +75,10 @@ function MemberArea() {
           { to: '/products', label: productMessages(locale).nav.products, icon: PackageIcon },
           { to: '/categories', label: productMessages(locale).nav.categories, icon: FolderTreeIcon },
         ]
+        // specs/008-ready-list-picking: the ready list is the preparers' work list.
+        if (membership.isOwner || membership.permissions.includes('fulfillment.pick')) {
+          nav.splice(2, 0, { to: '/fulfillment', label: fulfillmentMessages(locale).nav.ready, icon: ClipboardCheckIcon })
+        }
         const canReceive = membership.isOwner || membership.permissions.includes('inventory.receive')
         if (canReceive) {
           nav.push({ to: '/stock/receipts/new', label: productMessages(locale).nav.receipt, icon: PackageCheckIcon })
@@ -121,6 +128,18 @@ function useOrderPermissions() {
     canLookup: can('customers.read'),
     permissions: PERMISSION_KEYS.filter(can),
   }
+}
+
+/** The ready list and preparation; the API refuses anyone without `fulfillment.pick` anyway. */
+function ReadyList() {
+  const permissions = useOrderPermissions()
+  return <ReadyListPage canStart={permissions.permissions.includes('fulfillment.pick')} />
+}
+
+function Preparation() {
+  const permissions = useOrderPermissions()
+  const me = useMe().data?.user.id ?? ''
+  return <PreparationPage me={me} permissions={permissions.permissions} />
 }
 
 function Orders() {
@@ -211,6 +230,8 @@ export default function AdminRoutes() {
         <Route path="orders/new" element={<NewOrder />} />
         <Route path="orders/:id" element={<Order />} />
         <Route path="orders/:id/edit" element={<EditOrder />} />
+        <Route path="fulfillment" element={<ReadyList />} />
+        <Route path="fulfillment/orders/:id" element={<Preparation />} />
         <Route path="products" element={<Products />} />
         <Route path="products/new" element={<NewProduct />} />
         <Route path="products/:id" element={<Product />} />
