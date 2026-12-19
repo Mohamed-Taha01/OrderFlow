@@ -269,11 +269,14 @@ export async function insertOrder(
     ],
   );
   const order = rows[0];
-  for (const line of priced) {
+  // Lines read back by (created_at, id). Separate inserts can share a
+  // millisecond on a fast machine, and then the random id would decide;
+  // one millisecond apart, the lines keep the order they were given.
+  for (const [index, line] of priced.entries()) {
     await db.query(
       `INSERT INTO order_items (store_id, order_id, variant_id, product_name, sku, size, color,
-                                catalog_unit_price, unit_price, quantity, line_total)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10)`,
+                                catalog_unit_price, unit_price, quantity, line_total, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11)`,
       [
         storeId,
         order.id,
@@ -285,6 +288,7 @@ export async function insertOrder(
         line.price,
         line.quantity,
         (line.cents / 100).toFixed(2),
+        new Date(createdAt.getTime() + index),
       ],
     );
   }
