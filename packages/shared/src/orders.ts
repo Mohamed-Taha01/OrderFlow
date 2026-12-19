@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { governorateSchema } from './governorates';
 import { egyptianPhoneSchema } from './phone';
+import type { ShipmentView } from './shipments';
 import type { StaffBadge } from './status/display';
 import {
   type CollectionStatus,
@@ -14,7 +15,6 @@ import {
   ORDER_STATUSES,
   type OrderSource,
   type OrderStatus,
-  type ShipmentStatus,
 } from './status/values';
 import { idSchema, missingOr, optionalText, requiredText } from './text';
 
@@ -320,6 +320,15 @@ export const cancelOrderSchema = z.object({
 export type CancelOrderInput = z.input<typeof cancelOrderSchema>;
 export type CancelOrderBody = z.output<typeof cancelOrderSchema>;
 
+/** One unshipped line, under `orders.cancel` (specs/010-shipping-tracking E-21). */
+export const cancelLineSchema = z.object({
+  reason: requiredText(1, 200),
+  disposition: dispositionSchema,
+  dispositionNote: optionalText(200),
+});
+export type CancelLineInput = z.input<typeof cancelLineSchema>;
+export type CancelLineBody = z.output<typeof cancelLineSchema>;
+
 export type OrderActionOutcome =
   | 'ready'
   | 'awaiting_deposit'
@@ -327,7 +336,11 @@ export type OrderActionOutcome =
   | 'not_for_sale'
   | 'recorded'
   | 'updated'
-  | 'cancelled';
+  | 'cancelled'
+  // specs/010-shipping-tracking: one line cancelled, or the last one, which
+  // cancels the order.
+  | 'line_cancelled'
+  | 'order_cancelled';
 
 /** A line the reservation could not take, and why (research.md R5). */
 export interface ReservationProblemLine {
@@ -425,6 +438,11 @@ export interface OrderLineView {
   /** Review "passed" is recorded on the line (specs/009-fulfillment-close). */
   reviewed: boolean;
   packed: boolean;
+  /**
+   * `Open` or `Held` on a `Ready` or `InFulfillment` order: may be cancelled
+   * on its own under `orders.cancel` (specs/010-shipping-tracking E-21).
+   */
+  cancellable: boolean;
 }
 
 export type TimelineEvent =
@@ -453,7 +471,12 @@ export type TimelineEvent =
   | 'line_reviewed'
   | 'line_packed'
   | 'discrepancy_resolved'
-  | 'stock_adjusted';
+  | 'stock_adjusted'
+  | 'handed_over'
+  | 'line_shipped'
+  | 'shipment_delivered'
+  | 'shipment_failed'
+  | 'cancellation_requested';
 
 export type TimelineActor =
   { kind: 'member'; email: string } | { kind: 'customer' };
@@ -503,8 +526,11 @@ export interface OrderDetail {
   /** Whether a `Confirmed` call exists, and the newest call. */
   contact: { confirmed: boolean; latest: ContactAttemptView | null };
   collection: { status: CollectionStatus };
-  shipments: { id: string; status: ShipmentStatus; createdAt: string }[];
+  /** Each shipment with its courier record (specs/010-shipping-tracking). */
+  shipments: ShipmentView[];
   hasShipment: boolean;
+  /** Once a shipment is delivered, the whole order can no longer be cancelled (E-21). */
+  hasDeliveredShipment: boolean;
   /**
    * The current preparer and since when, from the first start or the latest
    * takeover; null before preparation (specs/008-ready-list-picking R12).

@@ -96,6 +96,8 @@ export interface InProgressOrderRow {
   toPick: number;
   toReview: number;
   toPack: number;
+  /** Packed `Open` lines waiting for a shipment (specs/010-shipping-tracking). */
+  toShip: number;
   openCases: number;
 }
 

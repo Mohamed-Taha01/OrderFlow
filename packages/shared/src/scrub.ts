@@ -1,5 +1,5 @@
 const SENSITIVE_KEY =
-  /^(phone|phonee164|mobile|address|street|landmark|governorate|area|fullname|customername|customerphone|customer|notes|channel|reference|dispositionnote|reason|password|passwordhash|newpassword|token|tokenhash|sid)$/i;
+  /^(phone|phonee164|mobile|address|street|landmark|governorate|area|fullname|customername|customerphone|customer|notes|channel|reference|dispositionnote|customeragreementnote|recipient|recipientname|maskedphone|reason|password|passwordhash|newpassword|token|tokenhash|sid)$/i;
 
 /** Emailed links carry their token in the query: `/verify-email?token=…`. */
 const TOKEN_IN_TEXT = /([?&]token=)[^&\s#"']+/gi;

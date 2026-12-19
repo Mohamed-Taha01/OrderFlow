@@ -17,6 +17,7 @@ import {
   type PreparationView,
   type ReadyOrderRow,
   type RecordPickBody,
+  type ShipmentStatus,
 } from '@orderflow/shared';
 import type { CurrentMember } from '../../common/auth/current-member';
 import { PermissionDenialService } from '../../common/auth/permission-denial.service';
@@ -81,16 +82,21 @@ export class FulfillmentService {
           preparer_id: string | null;
           since: Date | null;
           line_statuses: LineStatus[];
+          shipment_statuses: ShipmentStatus[];
           to_pick: number;
           to_review: number;
           to_pack: number;
+          to_ship: number;
           open_cases: number;
           total_count: number;
         }[]
       >`
         SELECT o.id, o.order_number, o.customer_name, o.order_status, o.deposit_status,
                o.preparation_started_by AS preparer_id, o.preparation_started_at AS since,
-               lines.line_statuses, lines.to_pick, lines.to_review, lines.to_pack, lines.open_cases,
+               lines.line_statuses,
+               -- Read-only exception to module boundaries (specs/010-shipping-tracking research.md R10).
+               ARRAY(SELECT s.status::text FROM shipments s WHERE s.store_id = o.store_id AND s.order_id = o.id) AS shipment_statuses,
+               lines.to_pick, lines.to_review, lines.to_pack, lines.to_ship, lines.open_cases,
                count(*) OVER ()::int AS total_count
           FROM orders o
           CROSS JOIN LATERAL (
@@ -98,6 +104,7 @@ export class FulfillmentService {
                    count(*) FILTER (WHERE i.line_status = 'Open' AND NOT step.picked)::int AS to_pick,
                    count(*) FILTER (WHERE i.line_status = 'Open' AND step.picked AND i.reviewed_at IS NULL)::int AS to_review,
                    count(*) FILTER (WHERE i.line_status = 'Open' AND i.reviewed_at IS NOT NULL AND i.packed_at IS NULL)::int AS to_pack,
+                   count(*) FILTER (WHERE i.line_status = 'Open' AND i.packed_at IS NOT NULL)::int AS to_ship,
                    count(*) FILTER (WHERE step.open_case)::int AS open_cases
               FROM order_items i
               CROSS JOIN LATERAL (
@@ -126,14 +133,15 @@ export class FulfillmentService {
             orderStatus: row.order_status,
             depositStatus: row.deposit_status,
             lineStatuses: row.line_statuses,
-            // Shipments arrive with week 10; none exist before handover.
-            shipmentStatuses: [],
+            // A partial handover leaves an order in preparation with a shipment out.
+            shipmentStatuses: row.shipment_statuses,
           }),
           preparer: row.preparer_id ? { email: emails.get(row.preparer_id) ?? '' } : null,
           since: row.since?.toISOString() ?? null,
           toPick: row.to_pick,
           toReview: row.to_review,
           toPack: row.to_pack,
+          toShip: row.to_ship,
           openCases: row.open_cases,
         })),
         page,
@@ -302,6 +310,21 @@ export class FulfillmentService {
    * (open, else the latest resolved), its review and packing, and the
    * variant's balance while the case is open.
    */
+  /**
+   * The latest week-9 partial-shipment agreement per line, for the shipping
+   * page to pre-fill its note (specs/010-shipping-tracking research.md R5).
+   */
+  async partialAgreementNotes(tx: Tx, storeId: string, lineIds: string[]): Promise<Map<string, string>> {
+    const rows = await tx.stockDiscrepancy.findMany({
+      where: { storeId, orderItemId: { in: lineIds }, resolution: 'PartialShipment' },
+      select: { orderItemId: true, resolutionNote: true },
+      orderBy: [{ resolvedAt: 'asc' }, { id: 'asc' }],
+    });
+    const notes = new Map<string, string>();
+    for (const row of rows) if (row.resolutionNote) notes.set(row.orderItemId, row.resolutionNote);
+    return notes;
+  }
+
   private async preparationIn(tx: Tx, storeId: string, id: string): Promise<PreparationView | null> {
     const order = await this.register.detailIn(tx, storeId, id);
     if (!order) return null;

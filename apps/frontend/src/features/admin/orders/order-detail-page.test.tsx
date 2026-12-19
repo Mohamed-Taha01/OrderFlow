@@ -3,11 +3,12 @@ import type {
   OrderLineView,
   PermissionKey,
 } from '@orderflow/shared';
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '@/lib/format';
 import { answerFetch, renderPage } from '@/test/render';
+import { testShipment } from '@/test/shipment';
 import { OrderDetailPage } from './order-detail-page';
 import {
   actionResult,
@@ -41,6 +42,7 @@ const line = (extra: Partial<OrderLineView> = {}): OrderLineView => ({
   available: null,
   reviewed: false,
   packed: false,
+  cancellable: false,
   ...extra,
 });
 
@@ -93,6 +95,7 @@ const detail = (extra: Partial<OrderDetail> = {}): OrderDetail => ({
   },
   contact: { confirmed: false, latest: null },
   hasShipment: false,
+  hasDeliveredShipment: false,
   collection: { status: 'Pending' },
   shipments: [],
   timeline: [
@@ -789,5 +792,122 @@ describe('OrderDetailPage, week 9 (specs/009-fulfillment-close US5)', () => {
     expect(items[1]).toHaveTextContent(/resolved: Stock adjusted/);
     expect(items[2]).toHaveTextContent(/reviewed: passed/);
     expect(items[3]).toHaveTextContent(/packed/);
+  });
+});
+
+describe('OrderDetailPage, week 10 (specs/010-shipping-tracking US4, US6)', () => {
+  const at = '2026-12-20T10:00:00.000Z';
+  const member = { kind: 'member' as const, email: 'sara@example.com' };
+  const L2 = '00000000-0000-4000-8000-0000000000b2';
+  const open = (permissions: PermissionKey[], locale: 'ar' | 'en' = 'ar') =>
+    renderPage(<OrderDetailPage canEdit={false} permissions={permissions} />, {
+      path: `/orders/${ORDER_ID}`,
+      route: '/orders/:id',
+      locale,
+    });
+  const shipped = (extra: Partial<OrderDetail> = {}) =>
+    testOrder({
+      orderStatus: 'InFulfillment',
+      badge: 'partially_shipped',
+      editable: false,
+      contact: { confirmed: true, latest: null },
+      lines: [
+        testLine({ lineStatus: 'Shipped', available: null }),
+        testLine({ id: L2, productName: 'بنطلون', lineStatus: 'Open', available: null, cancellable: true }),
+      ],
+      shipments: [testShipment({ cancellationRequested: false })],
+      hasShipment: true,
+      timeline: [
+        { at, actor: member, event: 'handed_over', lineId: null, from: null, to: 'HandedOver', reason: null },
+        { at, actor: member, event: 'line_shipped', lineId: 'l1', from: 'Open', to: 'Shipped', reason: null },
+        { at, actor: member, event: 'shipment_failed', lineId: null, from: 'HandedOver', to: 'Failed', reason: null },
+        { at, actor: member, event: 'shipment_delivered', lineId: null, from: 'Failed', to: 'Delivered', reason: null },
+        { at, actor: member, event: 'cancellation_requested', lineId: null, from: 'false', to: 'true', reason: null },
+      ],
+      ...extra,
+    });
+
+  it('offers Cancel after handover, and hides it once a shipment is delivered', async () => {
+    answerFetch(200, shipped());
+    open(['orders.cancel']);
+    expect(await screen.findByRole('button', { name: 'إلغاء الطلب' })).toBeInTheDocument();
+
+    cleanup();
+    answerFetch(200, shipped({ orderStatus: 'OutForDelivery', badge: 'out_for_delivery' }));
+    open(['orders.cancel']);
+    expect(await screen.findByRole('button', { name: 'إلغاء الطلب' })).toBeInTheDocument();
+
+    cleanup();
+    answerFetch(200, shipped({ hasDeliveredShipment: true, shipments: [testShipment({ status: 'Delivered' })] }));
+    open(['orders.cancel']);
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('button', { name: 'إلغاء الطلب' })).not.toBeInTheDocument();
+  });
+
+  it('offers "Cancel line" only on a cancellable line with orders.cancel, and asks for a reason', async () => {
+    const after = shipped({
+      orderStatus: 'OutForDelivery',
+      badge: 'out_for_delivery',
+      lines: [testLine({ lineStatus: 'Shipped' }), testLine({ id: L2, productName: 'بنطلون', lineStatus: 'Cancelled' })],
+    });
+    const fetch = answerInTurn([200, shipped()], [200, actionResult('line_cancelled', after)]);
+    open(['orders.cancel']);
+    await screen.findByRole('heading', { level: 1 });
+    const buttons = screen.getAllByRole('button', { name: /^إلغاء البند/ });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName('إلغاء البند: بنطلون');
+
+    await userEvent.click(buttons[0]);
+    const form = screen.getByRole('form', { name: /إلغاء بنطلون/ });
+    await userEvent.click(within(form).getByRole('button', { name: 'تأكيد إلغاء البند' }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await userEvent.type(within(form).getByLabelText('سبب الإلغاء'), 'نفد');
+    await userEvent.click(within(form).getByRole('button', { name: 'تأكيد إلغاء البند' }));
+    expect(await screen.findByText('أُلغي البند وحُرّر حجزه.')).toBeInTheDocument();
+    expect(sent(fetch, 1)).toMatchObject({
+      method: 'POST',
+      url: `/api/admin/orders/${ORDER_ID}/lines/${L2}/cancel`,
+      body: { reason: 'نفد', disposition: null, dispositionNote: null },
+    });
+
+    cleanup();
+    answerFetch(200, shipped());
+    open(['orders.confirm']);
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('button', { name: /^إلغاء البند/ })).not.toBeInTheDocument();
+  });
+
+  it('shows each shipment as its courier record with the cancellation mark, and links to the shipping page', async () => {
+    answerFetch(200, shipped({ shipments: [testShipment({ cancellationRequested: true, trackingNumber: 'BST-9' })] }));
+    open(['shipping.update']);
+    const shipments = await screen.findByRole('region', { name: 'الشحنات' });
+    const record = within(shipments).getByRole('article', { name: 'بوسطة' });
+    expect(record).toHaveTextContent('مع شركة الشحن');
+    expect(record).toHaveTextContent('مطلوب إلغاؤها');
+    expect(within(record).getByText('BST-9')).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByRole('link', { name: 'شاشة الشحن' })).toHaveAttribute('href', `/shipments/orders/${ORDER_ID}`);
+  });
+
+  it('tells the shipping events in Arabic and English', async () => {
+    answerFetch(200, shipped());
+    open(['orders.confirm']);
+    let items = within(await screen.findByRole('region', { name: 'سجل الطلب' })).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('سُلّمت شحنة لشركة الشحن');
+    expect(items[1]).toHaveTextContent(/خرج قميص كتان.*مع شركة الشحن/);
+    expect(items[2]).toHaveTextContent('فشل توصيل شحنة');
+    expect(items[3]).toHaveTextContent('سُلّمت شحنة للعميل');
+    expect(items[4]).toHaveTextContent('طُلب إلغاء شحنة خرجت');
+    expect(screen.queryByRole('link', { name: 'شاشة الشحن' })).toBeNull();
+
+    cleanup();
+    answerFetch(200, shipped());
+    open(['orders.confirm'], 'en');
+    items = within(await screen.findByRole('region', { name: 'Timeline' })).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('A shipment was handed to the courier');
+    expect(items[1]).toHaveTextContent(/left with the courier/);
+    expect(items[2]).toHaveTextContent('A shipment’s delivery failed');
+    expect(items[3]).toHaveTextContent('A shipment was delivered');
+    expect(items[4]).toHaveTextContent('Cancellation requested for a shipment that left');
   });
 });

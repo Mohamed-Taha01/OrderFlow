@@ -695,7 +695,8 @@ model ShipmentItem {
   orderItem OrderItem @relation(fields: [storeId, orderItemId], references: [storeId, id], onDelete: Restrict)
 
   @@unique([shipmentId, orderItemId])
-  @@index([storeId, orderItemId])
+  // A line leaves on one shipment, whole (plan.md E-21).
+  @@unique([storeId, orderItemId])
   @@map("shipment_items")
 }
 

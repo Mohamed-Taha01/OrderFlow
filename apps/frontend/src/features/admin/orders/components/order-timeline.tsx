@@ -124,6 +124,18 @@ export function OrderTimeline({
         );
       case 'stock_adjusted':
         return tl.stock_adjusted(lineName(entry.lineId), signed(entry.to));
+      // specs/010-shipping-tracking research.md R15: shipment events carry no
+      // line; a shipped line names its own.
+      case 'handed_over':
+        return tl.handed_over;
+      case 'line_shipped':
+        return tl.line_shipped(lineName(entry.lineId));
+      case 'shipment_delivered':
+        return tl.shipment_delivered;
+      case 'shipment_failed':
+        return tl.shipment_failed;
+      case 'cancellation_requested':
+        return tl.cancellation_requested;
     }
   };
 

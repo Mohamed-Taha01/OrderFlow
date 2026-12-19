@@ -41,3 +41,13 @@ export const egyptianPhoneSchema = z.string().transform((value, ctx) => {
   }
   return normalized;
 });
+
+/**
+ * A `+20` phone for the customer's tracking page: the country code, the first
+ * two national digits, and the last three (specs/010-shipping-tracking
+ * research.md R13). Anything else is fully masked.
+ */
+export function maskPhone(phone: string): string {
+  if (!EGYPTIAN_MOBILE.test(phone)) return '•••';
+  return `+20 ${phone.slice(3, 5)}•• ••• ${phone.slice(-3)}`;
+}

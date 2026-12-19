@@ -210,14 +210,18 @@ export async function createOrder(
     ],
   );
 
+  // Lines are read back by (created_at, id). Inside one test transaction now()
+  // does not move, so each line is a millisecond after the one before: they
+  // come back in the order given.
   const itemIds: string[] = [];
-  for (const line of priced) {
+  for (const [position, line] of priced.entries()) {
     const item = await one<{ id: string }>(
       client,
       `INSERT INTO order_items (
          store_id, order_id, variant_id, product_name, sku, size, color,
-         catalog_unit_price, unit_price, quantity, line_total)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10)
+         catalog_unit_price, unit_price, quantity, line_total, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10,
+               now() + make_interval(secs => $11::int / 1000.0))
        RETURNING id`,
       [
         store.id,
@@ -230,6 +234,7 @@ export async function createOrder(
         line.unitPrice,
         line.quantity,
         line.lineTotal,
+        position,
       ],
     );
     itemIds.push(item.id);

@@ -32,6 +32,8 @@ describe('OrderPlacedPage', () => {
     expect(screen.getByTestId('total')).toHaveTextContent('٥٥٠')
     expect(screen.getByText('سيتواصل معك المتجر لتأكيد الطلب قبل الشحن. احتفظ برقم الطلب.')).toBeInTheDocument()
     expect(document.title).toContain('RUNX-2612-0001')
+    // specs/010-shipping-tracking: tracking opens with the number filled in.
+    expect(screen.getByRole('link', { name: 'تتبع طلبك' })).toHaveAttribute('href', '/track?number=RUNX-2612-0001')
   })
 
   it('shows "free shipping" for a zero fee', () => {

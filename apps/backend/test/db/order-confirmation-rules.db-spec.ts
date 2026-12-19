@@ -413,15 +413,16 @@ describe('order confirmation rules (week 7)', () => {
       });
     });
 
-    it('refuses once a shipment exists (week 10 widens this)', async () => {
+    it('refuses once a shipment is delivered (week 10 allows it after handover, E-21)', async () => {
       await inTransaction(async (client) => {
         const { store, actor, order } = await world(client);
         await confirmOrder(client, actor, order.orderId);
         await client.query(
-          `INSERT INTO shipments (store_id, order_id, shipping_company, handed_over_by) VALUES ($1, $2, 'Bosta', $3)`,
+          `INSERT INTO shipments (store_id, order_id, shipping_company, handed_over_by, status, status_updated_by, status_updated_at)
+           VALUES ($1, $2, 'Bosta', $3, 'Delivered', $3, now())`,
           [store.id, order.orderId, actor],
         );
-        await expectPgError(cancel(client, order.orderId, actor), '23514', 'order_handed_over');
+        await expectPgError(cancel(client, order.orderId, actor), '23514', 'order_delivered');
       });
     });
 

@@ -34,11 +34,24 @@ describe('confirmationRefusal (specs/007-order-confirmation contracts/database.m
     'deposit_already_received',
     'deposit_not_awaiting_transfer',
     'order_already_cancelled',
-    'order_handed_over',
+    'order_delivered',
+    'line_cancel_not_allowed',
+    'line_not_open',
     'disposition_required',
     'disposition_not_allowed',
   ])('answers %s with 409 and the same code', (code) => {
     expect(answer(refusal(code))).toMatchObject({ status: HttpStatus.CONFLICT, body: { code } });
+  });
+
+  it('answers a line of another order with 404 and a cancel without a reason as a field error (week 10)', () => {
+    expect(answer(refusal('line_not_found'))).toMatchObject({
+      status: HttpStatus.NOT_FOUND,
+      body: { code: 'line_not_found' },
+    });
+    expect(answer(refusal('reason_required'))).toMatchObject({
+      status: HttpStatus.BAD_REQUEST,
+      body: { code: 'invalid_input', fields: { reason: 'required' } },
+    });
   });
 
   it('answers a deposit above the total as a field error on the amount', () => {

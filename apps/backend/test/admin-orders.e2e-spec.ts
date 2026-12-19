@@ -19,6 +19,7 @@ import {
   storefrontOrder,
 } from './support/admin-orders';
 import { bootApp, type TestApp } from './support/app';
+import { handOver, packedOrder, shipmentStatusRequest, shippingVariant } from './support/shipping';
 import { createProduct } from './support/storefront';
 
 /**
@@ -1131,6 +1132,55 @@ describe('Admin orders (e2e)', () => {
         },
       );
       expect(await nameOf('+201033330001')).toBe('هدى علي حسن');
+    });
+  });
+
+  describe('shipping on the timeline (specs/010-shipping-tracking US6)', () => {
+    it('lists handover, shipped lines, failure, delivery, a line cancellation, and a cancellation request', async () => {
+      const owner = await ownerWithStore(t);
+      const v = await shippingVariant(t, owner.storeId, 10);
+      const o = await packedOrder(t, owner.agent, owner.storeId, [
+        { variantId: v, quantity: 1 },
+        { variantId: v, quantity: 1 },
+        { variantId: v, quantity: 1 },
+      ], [0, 1]);
+      const first = await handOver(owner.agent, o.id, [{ orderItemId: o.lineIds[0], quantity: 1 }], {
+        customerAgreementNote: 'موافق',
+      });
+      await shipmentStatusRequest(owner.agent, first.shipmentId, 'Failed').expect(200);
+      await owner.agent
+        .post(`/api/admin/orders/${o.id}/lines/${o.lineIds[2]}/cancel`)
+        .send({ reason: 'نفد' })
+        .expect(200);
+      await handOver(owner.agent, o.id, [{ orderItemId: o.lineIds[1], quantity: 1 }]);
+      const before = await detailOf(owner.agent, o.id);
+      expect(before.orderStatus).toBe('OutForDelivery');
+      await owner.agent
+        .post(`/api/admin/orders/${o.id}/cancel`)
+        .send({ reason: 'العميل لغى', expectedUpdatedAt: before.updatedAt })
+        .expect(200);
+      // A cancelled order's shipment still records what the courier reports.
+      await shipmentStatusRequest(owner.agent, first.shipmentId, 'Delivered').expect(200);
+
+      const { timeline } = await detailOf(owner.agent, o.id);
+      const actor = { kind: 'member', email: owner.email };
+      const events = timeline.map((entry) => entry.event);
+      expect(events.filter((event) => event === 'handed_over')).toHaveLength(2);
+      const byId = (a: string | null, b: string | null) => (a ?? '').localeCompare(b ?? '');
+      expect(timeline.filter((entry) => entry.event === 'line_shipped').map((entry) => entry.lineId).sort(byId)).toEqual(
+        [o.lineIds[0], o.lineIds[1]].sort(byId),
+      );
+      for (const event of ['handed_over', 'line_shipped', 'shipment_failed', 'shipment_delivered', 'cancellation_requested']) {
+        const entry = timeline.find((candidate) => candidate.event === event);
+        expect(entry).toMatchObject({ actor, at: expect.any(String) });
+      }
+      expect(events.indexOf('shipment_failed')).toBeLessThan(events.indexOf('shipment_delivered'));
+      expect(
+        timeline.find((entry) => entry.event === 'status_changed' && entry.lineId === o.lineIds[2]),
+      ).toMatchObject({ to: 'Cancelled', actor });
+      // Every shipment not yet delivered is flagged: the failed one and the one still out.
+      expect(timeline.filter((entry) => entry.event === 'cancellation_requested')).toHaveLength(2);
+      expect((await detailOf(owner.agent, o.id)).orderStatus).toBe('Cancelled');
     });
   });
 });

@@ -14,6 +14,8 @@ import {
   Res,
 } from '@nestjs/common';
 import {
+  type CancelLineBody,
+  cancelLineSchema,
   type CancelOrderBody,
   cancelOrderSchema,
   type ContactAttemptBody,
@@ -37,6 +39,7 @@ import {
   setDepositSchema,
 } from '@orderflow/shared';
 import type { Response } from 'express';
+import { ApiError } from '../../common/errors/api-error';
 import { type CurrentMember, Member } from '../../common/auth/current-member';
 import { RequirePermission } from '../../common/auth/require-permission.decorator';
 import { ManualOrdersService } from './manual-orders.service';
@@ -46,6 +49,9 @@ import { orderNotFound } from './orders.errors';
 
 /** A malformed id is a missing order: 404 `order_not_found`, as an id from another store. */
 const ORDER_ID = new ParseUUIDPipe({ exceptionFactory: () => orderNotFound() });
+const LINE_ID = new ParseUUIDPipe({
+  exceptionFactory: () => new ApiError(404, 'line_not_found', 'This line is not on the order.'),
+});
 
 /**
  * `/api/admin/orders` (specs/006-admin-orders contracts/http-api.md). Every
@@ -193,5 +199,22 @@ export class OrdersAdminController {
     @Body({ schema: cancelOrderSchema }) body: CancelOrderBody,
   ): Promise<OrderActionResult> {
     return this.confirmation.cancel(member, id, body);
+  }
+
+  /**
+   * Cancel one unshipped line of a `Ready` or `InFulfillment` order
+   * (specs/010-shipping-tracking E-21). Shipped lines never return.
+   */
+  @Post(':id/lines/:lineId/cancel')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('orders.cancel')
+  cancelLine(
+    @Member() member: CurrentMember,
+    @Param('id', ORDER_ID) id: string,
+    @Param('lineId', LINE_ID) lineId: string,
+    @Body({ schema: cancelLineSchema }) body: CancelLineBody,
+  ): Promise<OrderActionResult> {
+    return this.confirmation.cancelLine(member, id, lineId, body);
   }
 }

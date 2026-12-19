@@ -155,13 +155,14 @@ describe('CancelPanel', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('is hidden when orderActions does not offer cancel', async () => {
+  it('is hidden when orderActions does not offer cancel: a shipment was delivered (E-21)', async () => {
     answerInTurn([
       200,
       testOrder({
         hasShipment: true,
+        hasDeliveredShipment: true,
         orderStatus: 'InFulfillment',
-        badge: 'in_fulfillment',
+        badge: 'partially_shipped',
         editable: false,
       }),
     ]);

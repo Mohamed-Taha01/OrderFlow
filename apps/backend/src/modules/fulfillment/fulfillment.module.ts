@@ -18,5 +18,6 @@ import { FulfillmentService } from './fulfillment.service';
   imports: [OrdersModule, MembersModule, InventoryModule, StoresModule],
   controllers: [FulfillmentAdminController],
   providers: [FulfillmentService],
+  exports: [FulfillmentService],
 })
 export class FulfillmentModule {}

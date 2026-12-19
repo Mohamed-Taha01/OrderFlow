@@ -121,4 +121,25 @@ describe('scrubbing secrets (week 2)', () => {
     });
     expect(scrubbed.request.headers).toEqual({ accept: 'application/json' });
   });
+
+  it('redacts the shipping agreement, the courier record, and a tracking lookup (specs/010)', () => {
+    expect(
+      scrubPii({
+        courier: 'بوسطة',
+        customerAgreementNote: 'وافقت منى على الباقي',
+        customer_agreement_note: 'x',
+        recipient: { recipientName: 'منى', phone: '+201012345678' },
+        lookup: { orderNumber: 'RUNX-2612-0042', phone: '01012345678' },
+        maskedPhone: '+20 10•• ••• 678',
+      }),
+    ).toEqual({
+      courier: 'بوسطة',
+      customerAgreementNote: '[redacted]',
+      customer_agreement_note: '[redacted]',
+      recipient: '[redacted]',
+      lookup: { orderNumber: 'RUNX-2612-0042', phone: '[redacted]' },
+      maskedPhone: '[redacted]',
+    });
+  });
 });
+

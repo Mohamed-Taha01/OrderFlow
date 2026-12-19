@@ -16,6 +16,7 @@ import { CatalogModule } from './modules/catalog/catalog.module';
 import { FulfillmentModule } from './modules/fulfillment/fulfillment.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { ShipmentsModule } from './modules/shipments/shipments.module';
 import { StoresModule } from './modules/stores/stores.module';
 
 @Module({
@@ -44,6 +45,7 @@ import { StoresModule } from './modules/stores/stores.module';
     CatalogModule,
     OrdersModule,
     FulfillmentModule,
+    ShipmentsModule,
   ],
 })
 export class AppModule {}

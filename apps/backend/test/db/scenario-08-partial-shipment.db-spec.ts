@@ -21,8 +21,8 @@ import {
   reservationsOf,
 } from './support/reads';
 
-/** plan.md §17 scenario 8. Pending until shipments exist (week 10). */
-describe.skip('Scenario 08: partial shipment (due week 10)', () => {
+/** plan.md §17 scenario 8, closed in week 10 (specs/010-shipping-tracking). */
+describe('Scenario 08: partial shipment', () => {
   afterAll(closePool);
 
   it('ships one line with agreement and leaves the other open and reserved', async () => {

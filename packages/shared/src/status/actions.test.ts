@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PermissionKey } from '../permissions';
-import { type OrderAction, type OrderActionState, orderActions } from './actions';
+import { lineCancellable, type OrderAction, type OrderActionState, orderActions } from './actions';
 
 /** specs/007-order-confirmation contracts/shared.md § status/actions.ts. */
 
@@ -10,7 +10,7 @@ const state = (over: Partial<OrderActionState> = {}): OrderActionState => ({
   orderStatus: 'AwaitingConfirmation',
   depositStatus: 'NotRequested',
   confirmed: false,
-  hasShipment: false,
+  hasDeliveredShipment: false,
   ...over,
 });
 
@@ -55,11 +55,15 @@ describe('orderActions', () => {
     }
   });
 
-  it('offers nothing once Cancelled, OutForDelivery, or Delivered, or with a shipment', () => {
-    for (const orderStatus of ['Cancelled', 'OutForDelivery', 'Delivered'] as const) {
+  it('offers cancel until delivery, also after handover (§8)', () => {
+    expect(list(state({ orderStatus: 'OutForDelivery', confirmed: true }))).toEqual(['cancel']);
+  });
+
+  it('offers nothing once Cancelled or Delivered, or once a shipment is delivered (E-21)', () => {
+    for (const orderStatus of ['Cancelled', 'Delivered'] as const) {
       expect(list(state({ orderStatus }))).toEqual([]);
     }
-    expect(list(state({ orderStatus: 'Ready', hasShipment: true }))).toEqual([]);
+    expect(list(state({ orderStatus: 'InFulfillment', confirmed: true, hasDeliveredShipment: true }))).toEqual([]);
   });
 
   it('follows the boxes', () => {
@@ -74,5 +78,22 @@ describe('orderActions', () => {
     const s = state({ orderStatus: 'Ready', confirmed: true, depositStatus: 'Received' });
     expect(list(s, ['orders.cancel'])).toEqual([]);
     expect(list(s, ['orders.cancel', 'orders.deposit'])).toEqual(['cancel']);
+  });
+});
+
+describe('lineCancellable', () => {
+  it('allows an Open or Held line of a Ready or InFulfillment order', () => {
+    for (const orderStatus of ['Ready', 'InFulfillment'] as const) {
+      expect(lineCancellable(orderStatus, 'Open')).toBe(true);
+      expect(lineCancellable(orderStatus, 'Held')).toBe(true);
+      expect(lineCancellable(orderStatus, 'Shipped')).toBe(false);
+      expect(lineCancellable(orderStatus, 'Cancelled')).toBe(false);
+    }
+  });
+
+  it('refuses before Ready and from OutForDelivery on', () => {
+    for (const orderStatus of ['Draft', 'AwaitingConfirmation', 'OutForDelivery', 'Delivered', 'Cancelled'] as const) {
+      expect(lineCancellable(orderStatus, 'Open')).toBe(false);
+    }
   });
 });

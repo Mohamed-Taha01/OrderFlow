@@ -17,9 +17,12 @@ const CONFLICTS: Readonly<Record<string, string>> = {
   deposit_already_received: 'The deposit of this order is already received.',
   deposit_not_awaiting_transfer: 'This order has no deposit awaiting transfer.',
   order_already_cancelled: 'This order is already cancelled.',
-  order_handed_over: 'Part of this order has left with a courier.',
+  // Week 10 (specs/010-shipping-tracking research.md R8, R9).
+  order_delivered: 'Part of this order has reached the customer: cancel the remaining lines instead.',
+  line_cancel_not_allowed: 'A line can be cancelled on its own only while the order is ready or being prepared.',
+  line_not_open: 'This line has already shipped or been cancelled.',
   disposition_required: 'Say what happens to the received deposit.',
-  disposition_not_allowed: 'This order has no received deposit to settle.',
+  disposition_not_allowed: 'A deposit disposition does not apply here.',
 };
 
 /** Whether a function refused because the member saw an older order (research.md R12). */
@@ -32,6 +35,14 @@ export const isOrderStale = (error: unknown): boolean => isCheckViolation(error,
  */
 export function confirmationRefusal(error: unknown, amountField = 'amount'): ApiError | null {
   if (isCheckViolation(error, 'order_not_found')) return orderNotFound();
+  if (isCheckViolation(error, 'line_not_found')) {
+    return new ApiError(HttpStatus.NOT_FOUND, 'line_not_found', 'This line is not on the order.');
+  }
+  if (isCheckViolation(error, 'reason_required')) {
+    return new ApiError(HttpStatus.BAD_REQUEST, 'invalid_input', 'A cancellation needs a reason.', {
+      reason: 'required',
+    });
+  }
   if (isCheckViolation(error, 'deposit_above_total')) {
     return new ApiError(
       HttpStatus.BAD_REQUEST,

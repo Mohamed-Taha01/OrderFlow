@@ -1,9 +1,10 @@
-import { BanknoteIcon, CheckIcon, CopyIcon, ReceiptTextIcon, ShoppingBagIcon } from 'lucide-react'
+import { BanknoteIcon, CheckIcon, CopyIcon, PackageSearchIcon, ReceiptTextIcon, ShoppingBagIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { IconBadge } from '@/components/icon-badge'
 import { Button } from '@/components/ui/button'
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
+import { storePath } from '@/lib/store-address'
 import { useUiStore } from '@/stores/ui-store'
 import { CartLines } from './components/cart-lines'
 import { CheckoutSteps } from './components/checkout-steps'
@@ -154,12 +155,20 @@ export function OrderPlacedPage({ slug, home }: { slug: string; home: string }) 
         </section>
       </div>
 
-      <Button asChild size="lg" className="h-12 w-full justify-self-center px-8 text-base sm:h-11 sm:w-auto">
-        <Link to={home}>
-          <ShoppingBagIcon aria-hidden />
-          {t.continueShopping}
-        </Link>
-      </Button>
+      <div className="flex flex-col justify-center gap-3 sm:flex-row">
+        <Button asChild size="lg" className="h-12 w-full px-8 text-base sm:h-11 sm:w-auto">
+          <Link to={home}>
+            <ShoppingBagIcon aria-hidden />
+            {t.continueShopping}
+          </Link>
+        </Button>
+        <Button asChild size="lg" variant="outline" className="h-12 w-full px-8 text-base sm:h-11 sm:w-auto">
+          <Link to={`${storePath(home, 'track')}?number=${encodeURIComponent(order.orderNumber)}`}>
+            <PackageSearchIcon aria-hidden />
+            {t.trackOrder}
+          </Link>
+        </Button>
+      </div>
     </div>
   )
 }

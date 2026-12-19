@@ -36,10 +36,12 @@ import { formatDateTime, formatMoney, formatNumber } from '@/lib/format';
 import { useUiStore } from '@/stores/ui-store';
 import { useOrder, useRetryReservation } from './api';
 import { ActionError } from './components/action-error';
+import { CancelLinePanel } from './components/cancel-line-panel';
 import { CancelPanel } from './components/cancel-panel';
 import { ContactAttemptPanel } from './components/contact-attempt-panel';
 import { DepositPanel } from './components/deposit-panel';
 import { LatestAttempt } from './components/latest-attempt';
+import { CourierRecord } from '@/components/courier-record';
 import { OrderBadge } from '@/components/order-badge';
 import { OrderTimeline } from './components/order-timeline';
 import { orderMessages } from './messages';
@@ -126,6 +128,7 @@ export function OrderDetailPage({
   const order = useOrder(id);
   const retry = useRetryReservation(id);
   const [notice, setNotice] = useState<OrderActionResult | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
 
   if (order.isPending) return <PageLoading />;
   if (order.isError) return <PageError onRetry={() => void order.refetch()} />;
@@ -135,15 +138,23 @@ export function OrderDetailPage({
       orderStatus: data.orderStatus,
       depositStatus: data.deposit.status,
       confirmed: data.contact.confirmed,
-      hasShipment: data.hasShipment,
+      hasDeliveredShipment: data.hasDeliveredShipment,
     },
     permissions,
   );
   const short = shortLines(data);
   const done = (result: OrderActionResult) => {
     retry.reset();
+    setCancelling(null);
     setNotice(result);
   };
+  const canCancelLine = permissions.includes('orders.cancel');
+  const cancellingLine = data.lines.find((line) => line.id === cancelling && line.cancellable) ?? null;
+  // The shipping page (specs/010): for a member holding either shipping key,
+  // once the order is prepared or something has left.
+  const shippable =
+    (permissions.includes('shipping.handover') || permissions.includes('shipping.update')) &&
+    (data.orderStatus === 'InFulfillment' || data.shipments.length > 0);
   const retryReservation = () => {
     setNotice(null);
     retry.mutate({ expectedUpdatedAt: data.updatedAt }, { onSuccess: done });
@@ -202,6 +213,14 @@ export function OrderDetailPage({
                 <Link to={`/fulfillment/orders/${data.id}`}>
                   <PackageOpenIcon aria-hidden />
                   {t.detail.preparationLink}
+                </Link>
+              </Button>
+            ) : null}
+            {shippable ? (
+              <Button asChild variant="outline">
+                <Link to={`/shipments/orders/${data.id}`}>
+                  <TruckIcon aria-hidden />
+                  {t.detail.shippingLink}
                 </Link>
               </Button>
             ) : null}
@@ -398,7 +417,22 @@ export function OrderDetailPage({
                           ) : null}
                         </td>
                         <td className="py-3 pe-5 text-end font-medium whitespace-nowrap">
-                          {money(line.lineTotal)}
+                          <div>{money(line.lineTotal)}</div>
+                          {canCancelLine && line.cancellable ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="text-destructive"
+                              aria-label={`${t.actions.cancelLine}: ${line.productName}`}
+                              onClick={() => {
+                                setNotice(null);
+                                setCancelling(line.id);
+                              }}
+                            >
+                              {t.actions.cancelLine}
+                            </Button>
+                          ) : null}
                         </td>
                       </tr>
                     );
@@ -406,6 +440,18 @@ export function OrderDetailPage({
                 </tbody>
               </table>
             </div>
+            {cancellingLine ? (
+              <div className="mt-8">
+                <CancelLinePanel
+                  key={cancellingLine.id}
+                  order={data}
+                  line={cancellingLine}
+                  canDeposit={permissions.includes('orders.deposit')}
+                  onDone={done}
+                  onClose={() => setCancelling(null)}
+                />
+              </div>
+            ) : null}
           </Section>
 
           <Section icon={HistoryIcon} title={t.detail.timeline}>
@@ -478,19 +524,17 @@ export function OrderDetailPage({
                 {t.detail.noShipments}
               </p>
             ) : (
-              <ul className="grid gap-2">
+              <div className="grid gap-3">
                 {data.shipments.map((shipment) => (
-                  <li
+                  <CourierRecord
                     key={shipment.id}
-                    className="flex justify-between gap-3 text-sm"
-                  >
-                    <span>{shipment.status}</span>
-                    <span className="text-muted-foreground">
-                      {formatDateTime(shipment.createdAt, locale)}
-                    </span>
-                  </li>
+                    shipment={shipment}
+                    status={t.shipping.statuses[shipment.status]}
+                    text={t.shipping.record}
+                    locale={locale}
+                  />
                 ))}
-              </ul>
+              </div>
             )}
           </Section>
         </div>

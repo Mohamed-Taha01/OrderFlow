@@ -9,8 +9,10 @@ import type {
   OrderActionOutcome,
   OrderSource,
   OrderStatus,
+  ShipmentStatus,
   TimelineEvent,
 } from '@orderflow/shared';
+import type { CourierRecordText } from '@/components/courier-record';
 import { codeMessage } from '@/lib/error-messages';
 import type { Locale } from '@/stores/ui-store';
 
@@ -95,6 +97,7 @@ const ar = {
     preparer: 'يجهّزه',
     preparerSince: 'منذ',
     preparationLink: 'شاشة التجهيز',
+    shippingLink: 'شاشة الشحن',
   },
   form: {
     newTitle: 'طلب جديد',
@@ -202,6 +205,8 @@ const ar = {
     recorded: 'سُجّلت المحاولة. الطلب ما زال بانتظار التأكيد.',
     updated: 'حُفظ العربون.',
     cancelled: 'أُلغي الطلب.',
+    line_cancelled: 'أُلغي البند وحُرّر حجزه.',
+    order_cancelled: 'أُلغي آخر بند فأُلغي الطلب.',
   } satisfies ByKey<OrderActionOutcome>,
   actions: {
     confirmation: 'التأكيد مع العميل',
@@ -240,8 +245,13 @@ const ar = {
     cancelTitle: 'إلغاء الطلب',
     cancelReason: 'سبب الإلغاء',
     cancelConfirm: 'تأكيد الإلغاء',
-    cancelNote: 'يُلغى الطلب ويُحرَّر أي مخزون محجوز له. لا تتغير الكمية الفعلية.',
+    cancelNote:
+      'يُلغى الطلب ويُحرَّر المخزون المحجوز للبنود التي لم تخرج. ما خرج مع شركة الشحن لا يرجع للمخزون، وتُعلَّم شحنته بطلب إلغاء.',
     close: 'إغلاق',
+    cancelLine: 'إلغاء البند',
+    cancelLineTitle: (name: string) => `إلغاء ${name}`,
+    cancelLineNote: 'يُحرَّر حجز هذا البند. لا تتغير الكمية الفعلية.',
+    cancelLineConfirm: 'تأكيد إلغاء البند',
   },
   timeline: {
     created: (status: string) => `أُنشئ الطلب: ${status}`,
@@ -275,8 +285,35 @@ const ar = {
     line_packed: (name: string) => `غُلّف ${name}`,
     discrepancy_resolved: (name: string, resolution: string) => `حُسم فرق ${name}: ${resolution}`,
     stock_adjusted: (name: string, quantity: string) => `تسوية مخزون ${name}: ${quantity}`,
+    handed_over: 'سُلّمت شحنة لشركة الشحن',
+    line_shipped: (name: string) => `خرج ${name} مع شركة الشحن`,
+    shipment_delivered: 'سُلّمت شحنة للعميل',
+    shipment_failed: 'فشل توصيل شحنة',
+    cancellation_requested: 'طُلب إلغاء شحنة خرجت',
     byCustomer: 'العميل',
   } satisfies Record<TimelineEvent | 'byCustomer', unknown>,
+  shipping: {
+    statuses: {
+      HandedOver: 'مع شركة الشحن',
+      Delivered: 'تم التسليم',
+      Failed: 'فشل التوصيل',
+    } satisfies ByKey<ShipmentStatus>,
+    record: {
+      recipient: 'المستلم',
+      phone: 'الموبايل',
+      governorate: 'المحافظة',
+      area: 'المنطقة',
+      street: 'الشارع',
+      landmark: 'علامة مميزة',
+      trackingNumber: 'رقم التتبع',
+      handedOver: 'سلّمها',
+      statusUpdated: 'حدّث الحالة',
+      agreement: 'موافقة العميل',
+      cancellationRequested: 'مطلوب إلغاؤها',
+      lines: 'البنود',
+      none: '—',
+    } satisfies CourierRecordText,
+  },
   codes: {
     invalid_phone: 'رقم موبايل مصري غير صحيح',
     invalid_governorate: 'اختر المحافظة من القائمة',
@@ -309,7 +346,9 @@ const ar = {
     above_total: 'العربون أكبر من إجمالي الطلب',
     not_allowed: 'غير مسموح مع هذه النتيجة',
     order_already_cancelled: 'الطلب ملغي بالفعل',
-    order_handed_over: 'سُلّم الطلب لشركة الشحن ولا يمكن إلغاؤه هنا',
+    order_delivered: 'سُلّمت شحنة من الطلب للعميل ولا يمكن إلغاؤه',
+    line_cancel_not_allowed: 'لا يمكن إلغاء هذا البند الآن',
+    line_not_open: 'البند لم يعد في التجهيز',
     disposition_required: 'اختر ماذا حدث للعربون المستلم',
     disposition_not_allowed: 'لا يوجد عربون مستلم لتحديد مصيره',
     invalid_result: 'اختر نتيجة المكالمة',
@@ -392,6 +431,7 @@ const en: OrderMessages = {
     preparer: 'Prepared by',
     preparerSince: 'since',
     preparationLink: 'Preparation',
+    shippingLink: 'Shipping',
   },
   form: {
     newTitle: 'New order',
@@ -501,6 +541,8 @@ const en: OrderMessages = {
     recorded: 'Attempt recorded. The order still awaits confirmation.',
     updated: 'Deposit saved.',
     cancelled: 'Order cancelled.',
+    line_cancelled: 'Line cancelled and its reservation released.',
+    order_cancelled: 'The last line was cancelled, so the order is cancelled.',
   },
   actions: {
     confirmation: 'Customer confirmation',
@@ -541,8 +583,12 @@ const en: OrderMessages = {
     cancelReason: 'Cancellation reason',
     cancelConfirm: 'Confirm cancellation',
     cancelNote:
-      'The order is cancelled and any stock reserved for it is released. Physical stock does not change.',
+      'The order is cancelled and stock reserved for lines that have not left is released. What left with the courier does not come back to stock; its shipment is marked for cancellation.',
     close: 'Close',
+    cancelLine: 'Cancel line',
+    cancelLineTitle: (name: string) => `Cancel ${name}`,
+    cancelLineNote: 'This line’s reservation is released. Physical stock does not change.',
+    cancelLineConfirm: 'Confirm line cancellation',
   },
   timeline: {
     created: (status: string) => `Order created: ${status}`,
@@ -576,7 +622,30 @@ const en: OrderMessages = {
     line_packed: (name: string) => `${name} packed`,
     discrepancy_resolved: (name: string, resolution: string) => `Discrepancy on ${name} resolved: ${resolution}`,
     stock_adjusted: (name: string, quantity: string) => `Stock adjusted for ${name}: ${quantity}`,
+    handed_over: 'A shipment was handed to the courier',
+    line_shipped: (name: string) => `${name} left with the courier`,
+    shipment_delivered: 'A shipment was delivered',
+    shipment_failed: 'A shipment’s delivery failed',
+    cancellation_requested: 'Cancellation requested for a shipment that left',
     byCustomer: 'Customer',
+  },
+  shipping: {
+    statuses: { HandedOver: 'With the courier', Delivered: 'Delivered', Failed: 'Delivery failed' },
+    record: {
+      recipient: 'Recipient',
+      phone: 'Mobile',
+      governorate: 'Governorate',
+      area: 'Area',
+      street: 'Street',
+      landmark: 'Landmark',
+      trackingNumber: 'Tracking number',
+      handedOver: 'Handed over by',
+      statusUpdated: 'Status by',
+      agreement: 'Customer agreement',
+      cancellationRequested: 'Cancellation requested',
+      lines: 'Lines',
+      none: '—',
+    },
   },
   codes: {
     invalid_phone: 'Not a valid Egyptian mobile number',
@@ -612,8 +681,9 @@ const en: OrderMessages = {
     above_total: 'The deposit is above the order total',
     not_allowed: 'Not allowed with this result',
     order_already_cancelled: 'The order is already cancelled',
-    order_handed_over:
-      'The order was handed to the courier and cannot be cancelled here',
+    order_delivered: 'A shipment of this order was delivered; it cannot be cancelled',
+    line_cancel_not_allowed: 'This line cannot be cancelled now',
+    line_not_open: 'The line is no longer in preparation',
     disposition_required: 'Say what happened to the received deposit',
     disposition_not_allowed: 'There is no received deposit to settle',
     invalid_result: 'Pick the call result',

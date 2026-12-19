@@ -30,6 +30,7 @@ export const testLine = (
   available: 5,
   reviewed: false,
   packed: false,
+  cancellable: false,
   ...extra,
 });
 
@@ -71,6 +72,7 @@ export const testOrder = (extra: Partial<OrderDetail> = {}): OrderDetail => ({
   collection: { status: 'Pending' },
   shipments: [],
   hasShipment: false,
+  hasDeliveredShipment: false,
   timeline: [],
   editable: true,
   ...extra,

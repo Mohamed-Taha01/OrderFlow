@@ -154,6 +154,16 @@ const refused: Statement[] = [
     'DELETE shipments',
     (w) => [`DELETE FROM shipments WHERE id = $1`, [w.shipmentId]],
   ],
+  // Week 10 (specs/010-shipping-tracking data-model.md § Migrations 2): an
+  // item never changes and is never deleted.
+  [
+    'UPDATE shipment_items',
+    (w) => [`UPDATE shipment_items SET quantity = quantity WHERE shipment_id = $1`, [w.shipmentId]],
+  ],
+  [
+    'DELETE shipment_items',
+    (w) => [`DELETE FROM shipment_items WHERE shipment_id = $1`, [w.shipmentId]],
+  ],
   [
     'DELETE customers',
     (w) => [`DELETE FROM customers WHERE id = $1`, [w.customerId]],
