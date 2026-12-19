@@ -1,5 +1,6 @@
 import type { EditLine, ManualLine } from '@orderflow/shared';
 import {
+  balanceDue,
   decideStatus,
   detailsChanged,
   diffEdit,
@@ -564,5 +565,17 @@ describe('manual order rules', () => {
       );
       expect(editHistoryRows('o1', [], plan, 'Draft', 'Draft')).toEqual([]);
     });
+  });
+});
+
+describe('balanceDue (specs/007-order-confirmation research.md R13)', () => {
+  it('is the total until a deposit is received', () => {
+    expect(balanceDue('1060.00', { status: 'NotRequested', amount: null })).toBe('1060.00');
+    expect(balanceDue('1060.00', { status: 'AwaitingTransfer', amount: '200.00' })).toBe('1060.00');
+  });
+
+  it('is the total less a received deposit', () => {
+    expect(balanceDue('1060.00', { status: 'Received', amount: '200.00' })).toBe('860.00');
+    expect(balanceDue('500.00', { status: 'Received', amount: '500.00' })).toBe('0.00');
   });
 });

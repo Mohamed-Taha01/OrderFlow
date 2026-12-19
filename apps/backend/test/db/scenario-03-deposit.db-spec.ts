@@ -9,8 +9,8 @@ import {
 import { confirmOrder, markDepositReceived } from './support/operations';
 import { orderRow, reservationsOf } from './support/reads';
 
-/** plan.md §17 scenario 3. Pending until deposits exist (week 7). */
-describe.skip('Scenario 03: deposit (due week 7)', () => {
+/** plan.md §17 scenario 3, closed in week 7 (specs/007-order-confirmation). */
+describe('Scenario 03: deposit', () => {
   afterAll(closePool);
 
   it('waits for the deposit before reserving, then reserves and sets the balance due', async () => {

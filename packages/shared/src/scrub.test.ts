@@ -49,6 +49,21 @@ describe('scrubPii', () => {
     }
     expect(text).toContain('450.00');
   });
+
+  it('keeps no free text of a confirmation, deposit, or cancellation body (specs/007-order-confirmation)', () => {
+    const body = {
+      result: 'Refused',
+      notes: 'منى قالت لا',
+      deposit: { amount: '200.00', channel: 'محفظة منى', reference: 'TX-منى' },
+      reason: 'منى غيّرت رأيها',
+      disposition: 'Kept',
+      dispositionNote: 'منى وافقت',
+    };
+    const text = JSON.stringify(scrubPii(body));
+    expect(text).not.toContain('منى');
+    expect(text).toContain('200.00');
+    expect(text).toContain('Kept');
+  });
 });
 
 describe('scrubSentryEvent', () => {

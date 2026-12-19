@@ -1,4 +1,6 @@
 import type {
+  ContactResult,
+  DepositDisposition,
   OrderLineView,
   OrderStatus,
   TimelineEntry,
@@ -64,6 +66,51 @@ export function OrderTimeline({
           price(entry.from),
           price(entry.to),
         );
+      case 'contact_attempt':
+        return tl.contact_attempt(
+          t.results[entry.to as ContactResult] ?? entry.to ?? t.common.none,
+        );
+      case 'reserved':
+        return tl.reserved(lineName(entry.lineId));
+      case 'released':
+        return tl.released(lineName(entry.lineId));
+      case 'reservation_refused':
+        return tl.reservation_refused(
+          lineName(entry.lineId),
+          quantity(entry.from),
+          quantity(entry.reason),
+        );
+      case 'deposit_requested':
+        return tl.deposit_requested(price(entry.reason));
+      case 'deposit_corrected':
+        return tl.deposit_corrected(price(entry.reason));
+      case 'deposit_withdrawn':
+        return tl.deposit_withdrawn;
+      case 'deposit_received':
+        return tl.deposit_received(price(entry.reason));
+      case 'deposit_disposition':
+        return tl.deposit_disposition(
+          t.dispositions[entry.to as DepositDisposition] ??
+            entry.to ??
+            t.common.none,
+        );
+    }
+  };
+
+  /** The free text shown under an event: a price reason, a call note, a cancellation reason. */
+  const note = (entry: TimelineEntry): string | null => {
+    if (!entry.reason) return null;
+    switch (entry.event) {
+      case 'line_price_changed':
+      case 'contact_attempt':
+      case 'deposit_disposition':
+        return entry.reason;
+      case 'status_changed':
+        return entry.lineId
+          ? null
+          : ((t.codes as Record<string, string>)[entry.reason] ?? entry.reason);
+      default:
+        return null;
     }
   };
 
@@ -76,9 +123,12 @@ export function OrderTimeline({
             aria-hidden
           />
           <span className="text-sm font-medium">{text(entry)}</span>
-          {entry.reason && entry.event === 'line_price_changed' ? (
+          {note(entry) !== null ? (
             <span className="text-sm text-muted-foreground">
-              {t.detail.reason}: {entry.reason}
+              {entry.event === 'contact_attempt'
+                ? t.actions.note
+                : t.detail.reason}
+              : {note(entry)}
             </span>
           ) : null}
           <span className="text-xs text-muted-foreground">

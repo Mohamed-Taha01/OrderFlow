@@ -5,19 +5,24 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type {
+  CancelOrderInput,
+  ContactAttemptInput,
   CreateManualOrderInput,
   CustomerLookup,
   EditOrderInput,
   ManualOrderQuote,
+  OrderActionInput,
+  OrderActionResult,
   OrderDetail,
   OrderQuoteRequestInput,
   OrderRow,
   OrderSource,
   OrderStatus,
   Page,
+  SetDepositInput,
   VariantPick,
 } from '@orderflow/shared';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 
 /**
  * Query keys and hooks of the admin order screens (specs/006-admin-orders
@@ -153,4 +158,72 @@ export function useCustomerLookup(phone: string | null, enabled: boolean) {
     enabled: enabled && phone !== null,
     retry: false,
   });
+}
+
+/**
+ * One confirmation action (specs/007-order-confirmation contracts/http-api.md).
+ * Success puts the returned detail in the cache and refreshes the lists. A
+ * 409 `order_stale` carries the current detail: it goes in the cache too, and
+ * the error is rethrown so the panel can say the order changed (research.md R6).
+ */
+function useOrderAction<TInput>(
+  id: string,
+  send: (input: TInput) => Promise<OrderActionResult>,
+) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: send,
+    onSuccess: (result) => {
+      client.setQueryData(orderKeys.detail(id), result.order);
+      void client.invalidateQueries({ queryKey: ['orders', 'list'] });
+    },
+    onError: (error) => {
+      const body =
+        error instanceof ApiError
+          ? (error.body as { code?: string; order?: OrderDetail } | undefined)
+          : undefined;
+      if (body?.code === 'order_stale' && body.order) {
+        client.setQueryData(orderKeys.detail(id), body.order);
+        void client.invalidateQueries({ queryKey: ['orders', 'list'] });
+      }
+    },
+  });
+}
+
+const path = (id: string, rest: string) => `/admin/orders/${id}/${rest}`;
+
+export function useRecordAttempt(id: string) {
+  return useOrderAction(id, (input: ContactAttemptInput) =>
+    api.post<OrderActionResult>(path(id, 'contact-attempts'), input),
+  );
+}
+
+export function useRetryReservation(id: string) {
+  return useOrderAction(id, (input: OrderActionInput) =>
+    api.post<OrderActionResult>(path(id, 'reservation'), input),
+  );
+}
+
+export function useSetDeposit(id: string) {
+  return useOrderAction(id, (input: SetDepositInput) =>
+    api.put<OrderActionResult>(path(id, 'deposit'), input),
+  );
+}
+
+export function useWithdrawDeposit(id: string) {
+  return useOrderAction(id, (input: OrderActionInput) =>
+    api.post<OrderActionResult>(path(id, 'deposit/withdraw'), input),
+  );
+}
+
+export function useReceiveDeposit(id: string) {
+  return useOrderAction(id, (input: OrderActionInput) =>
+    api.post<OrderActionResult>(path(id, 'deposit/receive'), input),
+  );
+}
+
+export function useCancelOrder(id: string) {
+  return useOrderAction(id, (input: CancelOrderInput) =>
+    api.post<OrderActionResult>(path(id, 'cancel'), input),
+  );
 }

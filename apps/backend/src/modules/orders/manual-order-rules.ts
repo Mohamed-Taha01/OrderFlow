@@ -171,6 +171,20 @@ export function totals(
 }
 
 /**
+ * Balance due after an edit: the total less a received deposit
+ * (plan.md §7.4, specs/007-order-confirmation research.md R13). A requested
+ * deposit not yet received does not lower it.
+ */
+export function balanceDue(
+  total: string,
+  deposit: { status: string; amount: string | null },
+): string {
+  return deposit.status === 'Received' && deposit.amount !== null
+    ? fromPiastres(piastres(total) - piastres(deposit.amount))
+    : total;
+}
+
+/**
  * The status after a save: a new or draft order is `Draft` while something
  * is missing, else `AwaitingConfirmation`. An order awaiting confirmation
  * never goes back (plan.md §6.1); any later status cannot be edited (BR-07).

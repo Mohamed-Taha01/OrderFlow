@@ -133,21 +133,21 @@ const rejected: Case[] = [
   [
     'requested deposit is zero',
     (f) => [
-      `UPDATE orders SET payment_method = 'CodWithDeposit', deposit_status = 'AwaitingTransfer', deposit_amount = 0 WHERE id = $1`,
+      `UPDATE orders SET payment_method = 'CodWithDeposit', deposit_status = 'AwaitingTransfer', deposit_amount = 0, deposit_channel = 'Vodafone Cash' WHERE id = $1`,
       [f.orderId],
     ],
   ],
   [
     'requested deposit is above the total',
     (f) => [
-      `UPDATE orders SET payment_method = 'CodWithDeposit', deposit_status = 'AwaitingTransfer', deposit_amount = total + 1 WHERE id = $1`,
+      `UPDATE orders SET payment_method = 'CodWithDeposit', deposit_status = 'AwaitingTransfer', deposit_amount = total + 1, deposit_channel = 'Vodafone Cash' WHERE id = $1`,
       [f.orderId],
     ],
   ],
   [
     'payment method says Cod while a deposit is requested',
     (f) => [
-      `UPDATE orders SET deposit_status = 'AwaitingTransfer', deposit_amount = 10 WHERE id = $1`,
+      `UPDATE orders SET deposit_status = 'AwaitingTransfer', deposit_amount = 10, deposit_channel = 'Vodafone Cash' WHERE id = $1`,
       [f.orderId],
     ],
   ],
@@ -282,7 +282,7 @@ const accepted: Case[] = [
   [
     'a deposit equal to the total',
     (f) => [
-      `UPDATE orders SET payment_method = 'CodWithDeposit', deposit_status = 'AwaitingTransfer', deposit_amount = total WHERE id = $1`,
+      `UPDATE orders SET payment_method = 'CodWithDeposit', deposit_status = 'AwaitingTransfer', deposit_amount = total, deposit_channel = 'Vodafone Cash' WHERE id = $1`,
       [f.orderId],
     ],
   ],

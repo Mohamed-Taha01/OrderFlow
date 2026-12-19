@@ -9,8 +9,8 @@ import {
 import { cancelOrder, confirmOrder } from './support/operations';
 import { historyOf, orderRow, reservationsOf } from './support/reads';
 
-/** plan.md §17 scenario 5. Pending until cancellation exists (week 7). */
-describe.skip('Scenario 05: cancellation before handover (due week 7)', () => {
+/** plan.md §17 scenario 5, closed in week 7 (specs/007-order-confirmation). */
+describe('Scenario 05: cancellation before handover', () => {
   afterAll(closePool);
 
   it('releases each reservation once and keeps the order in history', async () => {
