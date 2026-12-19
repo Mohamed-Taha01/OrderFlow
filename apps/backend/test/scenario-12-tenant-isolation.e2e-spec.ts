@@ -350,6 +350,48 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
       expect(await snapshot()).toEqual(before);
     });
 
+    it("the week-9 routes on B's order or line answer 404, its in-progress list hides B, and nothing is written in B (specs/009 FR-024)", async () => {
+      const { a, b, ownA, orderOfB, lineOfB } = await twoStoresWithOrders();
+      await t.db.query(`UPDATE orders SET order_status = 'InFulfillment' WHERE id = $1`, [orderOfB.id]);
+      const ownOrder = await insertOrder(t.db, a.storeId, { lines: [{ variantId: ownA.variantIds[0], quantity: 1 }] });
+      const snapshot = async () => {
+        const { rows } = await t.db.query(
+          `SELECT o.order_status, o.updated_at,
+                  (SELECT count(*)::int FROM stock_discrepancies d JOIN order_items i ON i.id = d.order_item_id WHERE i.order_id = o.id) AS cases,
+                  (SELECT count(*)::int FROM stock_movements m WHERE m.store_id = o.store_id) AS movements,
+                  (SELECT json_agg(json_build_object('status', i.line_status, 'reviewed', i.reviewed_at, 'packed', i.packed_at)
+                                   ORDER BY i.id)
+                     FROM order_items i WHERE i.order_id = o.id) AS lines
+             FROM orders o WHERE o.id = $1`,
+          [orderOfB.id],
+        );
+        return { row: rows[0] as unknown, counts: await countAll(t.db, b.storeId) };
+      };
+      const before = await snapshot();
+
+      const listed = (await a.agent.get('/api/admin/fulfillment/in-progress').expect(200)).body as Page<{ id: string }>;
+      expect(listed.items.map((row) => row.id)).not.toContain(orderOfB.id);
+
+      const base = '/api/admin/fulfillment/orders';
+      const routes: [string, object][] = [
+        ['review', {}],
+        ['pack', {}],
+        ['return', {}],
+        ['adjust', { quantity: -1, reason: 'not mine' }],
+        ['partial-shipment', { note: 'not mine' }],
+        ['cancel', { reason: 'not mine' }],
+      ];
+      for (const [path, body] of routes) {
+        const foreign = await a.agent.post(`${base}/${orderOfB.id}/lines/${lineOfB}/${path}`).send(body).expect(404);
+        const unknown = await a.agent.post(`${base}/${randomUUID()}/lines/${lineOfB}/${path}`).send(body).expect(404);
+        expect(foreign.body).toEqual(unknown.body);
+        expect(foreign.body.code).toBe('order_not_found');
+        const foreignLine = await a.agent.post(`${base}/${ownOrder.id}/lines/${lineOfB}/${path}`).send(body).expect(404);
+        expect(foreignLine.body.code).toBe('line_not_found');
+      }
+      expect(await snapshot()).toEqual(before);
+    });
+
     it("B's customer phone looks like a new customer under A (US6)", async () => {
       const { a } = await twoStoresWithOrders();
       const lookup = await a.agent.get(`/api/admin/customers/lookup?phone=${encodeURIComponent('01512345678')}`).expect(200);

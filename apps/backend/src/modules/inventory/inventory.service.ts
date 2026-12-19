@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
-import type { Adjustment, GoodsReceipt, VariantStock } from '@orderflow/shared';
+import type { Adjustment, GoodsReceipt, StockView, VariantStock } from '@orderflow/shared';
 import type { CurrentMember } from '../../common/auth/current-member';
 import { ApiError, isCheckViolation, isUniqueViolation } from '../../common/errors/api-error';
 import { TenantService } from '../../common/tenant/tenant.service';
@@ -137,6 +137,28 @@ export class InventoryService {
   /** `GET /admin/variants/:id/stock`: the balance and one page of history, newest first. */
   stock(member: CurrentMember, variantId: string, page: number): Promise<VariantStock> {
     return this.tenant.withTenant(member.storeId, (tx) => this.read(tx, member.storeId, variantId, page));
+  }
+
+  /**
+   * Physical, reserved, and available per variant, in the caller's
+   * transaction (specs/009-fulfillment-close research.md R10). Another module
+   * reads stock through this, never through the `inventory` table. A variant
+   * of another store is simply absent.
+   */
+  async balancesIn(tx: Tx, storeId: string, variantIds: readonly string[]): Promise<Map<string, StockView>> {
+    const balances = new Map<string, StockView>();
+    if (variantIds.length === 0) return balances;
+    const rows = await tx.inventory.findMany({
+      where: { storeId, variantId: { in: [...variantIds] } },
+      select: { variantId: true, physicalQuantity: true, reservedQuantity: true },
+    });
+    for (const row of rows) {
+      const previous = balances.get(row.variantId) ?? { physical: 0, reserved: 0, available: 0 };
+      const physical = previous.physical + row.physicalQuantity;
+      const reserved = previous.reserved + row.reservedQuantity;
+      balances.set(row.variantId, { physical, reserved, available: physical - reserved });
+    }
+    return balances;
   }
 
   /** Locks the variant's balance row for this transaction, or 404 when the store has no such variant. */

@@ -28,6 +28,8 @@ export const testLine = (
   lineStatus: 'Open',
   forSale: true,
   available: 5,
+  reviewed: false,
+  packed: false,
   ...extra,
 });
 

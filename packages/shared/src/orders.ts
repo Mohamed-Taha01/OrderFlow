@@ -270,7 +270,8 @@ export const depositInputSchema = z.object({
 });
 export type DepositInput = z.output<typeof depositInputSchema>;
 
-const dispositionSchema = z
+/** A deposit disposition, or null: shared by every cancellation body. */
+export const dispositionSchema = z
   .enum(DEPOSIT_DISPOSITIONS, { message: 'invalid_disposition' })
   .nullish()
   .transform((value) => value ?? null);
@@ -421,6 +422,9 @@ export interface OrderLineView {
    * confirmation, otherwise null (specs/007-order-confirmation research.md R10).
    */
   available: number | null;
+  /** Review "passed" is recorded on the line (specs/009-fulfillment-close). */
+  reviewed: boolean;
+  packed: boolean;
 }
 
 export type TimelineEvent =
@@ -445,7 +449,11 @@ export type TimelineEvent =
   | 'preparation_taken_over'
   | 'line_picked'
   | 'line_short'
-  | 'line_held';
+  | 'line_held'
+  | 'line_reviewed'
+  | 'line_packed'
+  | 'discrepancy_resolved'
+  | 'stock_adjusted';
 
 export type TimelineActor =
   { kind: 'member'; email: string } | { kind: 'customer' };

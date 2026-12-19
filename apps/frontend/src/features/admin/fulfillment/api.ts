@@ -1,6 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  AdjustHeldLineBody,
+  CancelHeldLineBody,
+  InProgressOrderRow,
   Page,
+  PartialShipmentBody,
   PreparationActionResult,
   PreparationView,
   ReadyOrderRow,
@@ -17,6 +21,7 @@ import { api } from '@/lib/api';
 export const fulfillmentKeys = {
   all: ['fulfillment'] as const,
   ready: (page: number) => ['fulfillment', 'ready', page] as const,
+  inProgress: (page: number) => ['fulfillment', 'in-progress', page] as const,
   preparation: (id: string) => ['fulfillment', 'preparation', id] as const,
 };
 
@@ -25,6 +30,15 @@ export function useReadyList(page: number) {
     queryKey: fulfillmentKeys.ready(page),
     queryFn: ({ signal }) =>
       api.get<Page<ReadyOrderRow>>(`/admin/fulfillment/ready${page > 1 ? `?page=${page}` : ''}`, signal),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useInProgressList(page: number) {
+  return useQuery({
+    queryKey: fulfillmentKeys.inProgress(page),
+    queryFn: ({ signal }) =>
+      api.get<Page<InProgressOrderRow>>(`/admin/fulfillment/in-progress${page > 1 ? `?page=${page}` : ''}`, signal),
     placeholderData: keepPreviousData,
   });
 }
@@ -45,6 +59,7 @@ function usePreparationAction<TInput>(id: string, send: (input: TInput) => Promi
   const client = useQueryClient();
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['fulfillment', 'ready'] });
+    void client.invalidateQueries({ queryKey: ['fulfillment', 'in-progress'] });
     void client.invalidateQueries({ queryKey: ['orders'] });
   };
   return useMutation({
@@ -73,5 +88,43 @@ export function useTakeOver(id: string) {
 export function useRecordPick(id: string) {
   return usePreparationAction(id, ({ lineId, ...input }: RecordPickInput & { lineId: string }) =>
     api.post<PreparationActionResult>(path(id, `lines/${lineId}/pick`), input),
+  );
+}
+
+type OnLine<T = object> = T & { lineId: string };
+
+export function useReviewLine(id: string) {
+  return usePreparationAction(id, ({ lineId }: OnLine) =>
+    api.post<PreparationActionResult>(path(id, `lines/${lineId}/review`), {}),
+  );
+}
+
+export function usePackLine(id: string) {
+  return usePreparationAction(id, ({ lineId }: OnLine) =>
+    api.post<PreparationActionResult>(path(id, `lines/${lineId}/pack`), {}),
+  );
+}
+
+export function useReturnLine(id: string) {
+  return usePreparationAction(id, ({ lineId }: OnLine) =>
+    api.post<PreparationActionResult>(path(id, `lines/${lineId}/return`), {}),
+  );
+}
+
+export function useAdjustLine(id: string) {
+  return usePreparationAction(id, ({ lineId, ...body }: OnLine<AdjustHeldLineBody>) =>
+    api.post<PreparationActionResult>(path(id, `lines/${lineId}/adjust`), body),
+  );
+}
+
+export function useAgreePartial(id: string) {
+  return usePreparationAction(id, ({ lineId, ...body }: OnLine<PartialShipmentBody>) =>
+    api.post<PreparationActionResult>(path(id, `lines/${lineId}/partial-shipment`), body),
+  );
+}
+
+export function useCancelLine(id: string) {
+  return usePreparationAction(id, ({ lineId, ...body }: OnLine<CancelHeldLineBody>) =>
+    api.post<PreparationActionResult>(path(id, `lines/${lineId}/cancel`), body),
   );
 }

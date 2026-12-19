@@ -1,5 +1,5 @@
 import {
-  linePickable,
+  lineActions,
   type PermissionKey,
   type PreparationLineView,
   type PreparationOutcome,
@@ -15,8 +15,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { useUiStore } from '@/stores/ui-store';
 import { usePreparation } from './api';
+import { LineProgress } from './components/line-progress';
 import { PickLineForm } from './components/pick-line-form';
 import { PreparationHeader } from './components/preparation-header';
+import { ResolveLinePanel } from './components/resolve-line-panel';
 import { fulfillmentMessages } from './messages';
 
 /**
@@ -84,9 +86,29 @@ export function PreparationPage({ me, permissions }: { me: string; permissions: 
           {order.lines.map((line) => {
             const state = byLine.get(line.id);
             const latest = state?.latestPick ?? null;
-            const open = state?.openDiscrepancy ?? null;
-            const canPick =
-              actions.has('pick') && linePickable({ lineStatus: line.lineStatus, picked: state?.picked ?? false });
+            const found = state?.case ?? null;
+            const otherActiveLines = order.lines.filter(
+              (other) => other.id !== line.id && (other.lineStatus === 'Open' || other.lineStatus === 'Held'),
+            ).length;
+            const allowed = lineActions(
+              {
+                orderStatus: order.orderStatus,
+                preparerId: order.preparation?.by.id ?? null,
+                depositStatus: order.deposit.status,
+              },
+              {
+                lineStatus: line.lineStatus,
+                picked: state?.picked ?? false,
+                reviewed: line.reviewed,
+                packed: line.packed,
+                caseStatus: found?.status ?? null,
+                otherActiveLines,
+              },
+              me,
+              permissions,
+              view.data.reviewerMustDiffer,
+            );
+            const canPick = allowed.has('pick');
             return (
               <li key={line.id} className="grid gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -126,21 +148,32 @@ export function PreparationPage({ me, permissions }: { me: string; permissions: 
                   </p>
                 ) : null}
 
-                {open ? (
-                  <div className="grid gap-1 rounded-lg bg-destructive/5 p-3 text-sm ring-1 ring-destructive/20">
-                    <p className="font-medium text-destructive">{t.preparation.discrepancy}</p>
-                    <p>
-                      {t.preparation.expected} {formatNumber(open.expectedQuantity, locale)} · {t.preparation.actual}{' '}
-                      {formatNumber(open.actualQuantity, locale)}
-                    </p>
-                    <p>
-                      {t.preparation.reason}: {open.reason}
-                    </p>
-                    <p className="text-muted-foreground">
-                      <span dir="ltr">{t.preparation.by(open.reportedBy.email)}</span> ·{' '}
-                      {formatDateTime(open.reportedAt, locale)}
-                    </p>
-                  </div>
+                {found ? (
+                  <ResolveLinePanel
+                    orderId={order.id}
+                    lineId={line.id}
+                    found={found}
+                    stock={state?.stock ?? null}
+                    allowed={allowed}
+                    lastLine={otherActiveLines === 0}
+                    depositReceived={order.deposit.status === 'Received'}
+                    cancelledOrder={order.orderStatus === 'Cancelled'}
+                    held={line.lineStatus === 'Held'}
+                    onOutcome={setNotice}
+                  />
+                ) : null}
+
+                {(order.orderStatus === 'InFulfillment' && line.lineStatus === 'Open') || state?.review || state?.packing ? (
+                  <LineProgress
+                    orderId={order.id}
+                    lineId={line.id}
+                    review={state?.review ?? null}
+                    packing={state?.packing ?? null}
+                    canReview={allowed.has('review')}
+                    canPack={allowed.has('pack')}
+                    differentReviewer={view.data.reviewerMustDiffer && order.preparation?.by.id === me}
+                    onOutcome={setNotice}
+                  />
                 ) : null}
 
                 {canPick ? <PickLineForm orderId={order.id} line={line} onOutcome={setNotice} /> : null}

@@ -54,16 +54,22 @@ export class StoresService {
   /**
    * What staff orders need from the store, read in the caller's tenant
    * transaction (specs/006-admin-orders research.md R7, R11): the flat
-   * shipping fee (two decimals), the low-stock threshold, and the timezone
-   * that dates are read in.
+   * shipping fee (two decimals), the low-stock threshold, the timezone
+   * that dates are read in, and whether a reviewer must differ from the
+   * preparer (specs/009-fulfillment-close research.md R10).
    */
   async orderSettings(
     tx: Tx,
     storeId: string,
-  ): Promise<{ shippingFee: string; lowStockThreshold: number; timezone: string }> {
+  ): Promise<{
+    shippingFee: string;
+    lowStockThreshold: number;
+    timezone: string;
+    requireDifferentReviewer: boolean;
+  }> {
     const store = await tx.store.findUniqueOrThrow({
       where: { id: storeId },
-      select: { shippingFee: true, lowStockThreshold: true, timezone: true },
+      select: { shippingFee: true, lowStockThreshold: true, timezone: true, requireDifferentReviewer: true },
     });
     return { ...store, shippingFee: store.shippingFee.toFixed(2) };
   }

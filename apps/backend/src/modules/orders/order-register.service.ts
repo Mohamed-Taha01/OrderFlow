@@ -337,6 +337,8 @@ export class OrderRegisterService {
           waiting && item.lineStatus === 'Open'
             ? (available.get(item.variantId) ?? 0)
             : null,
+        reviewed: item.reviewedAt !== null,
+        packed: item.packedAt !== null,
       })),
       subtotal: money(order.subtotal),
       shippingFee: money(order.shippingFee),
@@ -524,7 +526,20 @@ function timeline(
       else if (row.field === 'unit_price') event = 'line_price_changed';
       // A pick: from is the expected quantity, reason the picked one (R8).
       else if (row.field === 'picking') event = row.newStatus === 'Picked' ? 'line_picked' : 'line_short';
-      else if (row.field === 'status') {
+      // Week 9 (specs/009-fulfillment-close research.md R9): to is the result,
+      // the resolution, or the signed adjustment.
+      else if (row.field === 'review') event = 'line_reviewed';
+      else if (row.field === 'packing') event = 'line_packed';
+      else if (row.field === 'stock_adjustment') {
+        event = 'stock_adjusted';
+        rank = 2.1;
+      } else if (row.field === 'discrepancy') {
+        event = 'discrepancy_resolved';
+        rank = 2.2;
+      } else if (row.field === 'status') {
+        // A line's move follows what caused it in the same instant: the
+        // pick, the release, the adjustment, the resolution.
+        if (row.oldStatus !== null) rank = 2.3;
         event =
           row.oldStatus === null
             ? 'line_added'

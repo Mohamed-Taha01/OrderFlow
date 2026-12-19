@@ -997,6 +997,31 @@ describe('Admin orders (e2e)', () => {
       ).rejects.toThrow(/order_locked/);
     });
 
+    it('refuses the customer, address, and line edits on an InFulfillment order, as the owner too (week 9 US4)', async () => {
+      const order = await create(
+        [{ variantId: shop.shirt, quantity: 2 }],
+        '01022220009',
+      );
+      await setStatus(t.db, order.id, 'InFulfillment');
+      const detail = await detailOf(shop.owner.agent, order.id);
+      expect(detail.editable).toBe(false);
+      for (const changes of [
+        { customer: { fullName: 'اسم آخر' } },
+        { customer: { street: 'شارع آخر', governorate: 'Giza' as const } },
+        {
+          lines: [{ id: order.lines[0].id, variantId: shop.shirt, quantity: 1, unitPrice: null, priceReason: null }],
+        },
+      ]) {
+        for (const agent of [shop.moderator.agent, shop.owner.agent]) {
+          const locked = await agent.patch(`/api/admin/orders/${order.id}`).send(editBody(detail, changes)).expect(409);
+          expect(locked.body.code).toBe('order_locked');
+        }
+      }
+      await expect(
+        t.db.query('UPDATE order_items SET quantity = 1 WHERE id = $1', [order.lines[0].id]),
+      ).rejects.toThrow(/order_locked/);
+    });
+
     it('refuses a member without orders.create_manual with 403 and a denial row', async () => {
       const order = await create(
         [{ variantId: shop.shirt, quantity: 1 }],

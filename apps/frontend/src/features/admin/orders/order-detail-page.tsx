@@ -4,6 +4,7 @@ import {
   type OrderActionResult,
   type OrderDetail,
   type PermissionKey,
+  PREPARATION_PERMISSION_KEYS,
 } from '@orderflow/shared';
 import {
   BanknoteIcon,
@@ -159,8 +160,14 @@ export function OrderDetailPage({
     data.orderStatus === 'AwaitingConfirmation' || data.contact.latest !== null;
   const money = (amount: string) => formatMoney(amount, locale);
   const none = <span className="text-muted-foreground">{t.common.none}</span>;
-  // specs/008-ready-list-picking: the preparation screen, by route only.
-  const preparable = data.orderStatus === 'Ready' || data.orderStatus === 'InFulfillment';
+  // The preparation screen (specs/008 and 009): for a member holding any of
+  // the keys it serves, while the order is prepared, and on a cancelled
+  // order whose held line may still carry an open stock case.
+  const preparable =
+    PREPARATION_PERMISSION_KEYS.some((key) => permissions.includes(key)) &&
+    (data.orderStatus === 'Ready' ||
+      data.orderStatus === 'InFulfillment' ||
+      (data.orderStatus === 'Cancelled' && data.timeline.some((entry) => entry.event === 'line_held')));
   const customer = data.customer;
   const governorate = customer.governorate
     ? (governorateName(customer.governorate, locale) ?? customer.governorate)

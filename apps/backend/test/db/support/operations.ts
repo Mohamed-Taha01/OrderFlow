@@ -3,14 +3,14 @@ import type { PoolClient } from 'pg';
 /**
  * The actions the plan.md §17 scenarios perform (research.md R7, plan.md E-06).
  *
- * Weeks 7 and 8 are wired to the real database functions
- * (specs/007-order-confirmation and specs/008-ready-list-picking
- * contracts/database.md). Each runs inside a
+ * Weeks 7, 8, and 9 are wired to the real database functions
+ * (specs/007-order-confirmation, specs/008-ready-list-picking, and
+ * specs/009-fulfillment-close contracts/database.md). Each runs inside a
  * savepoint, so a refused repeat (scenario 2's second confirmation, scenario
  * 5's second cancellation) does not abort the surrounding test transaction.
  * They pass no `expectedUpdatedAt`: the state checks decide (research.md R12).
  *
- * The rest still throw until their week (9, 10). In the due week, replace
+ * The rest still throw until their week (10). In the due week, replace
  * the body with a call to the real operation and remove `.skip` from the
  * scenario. The scenario's expectations do not change.
  */
@@ -123,13 +123,78 @@ export function recordPick(
   ]);
 }
 
-/** Week 9: review, then pack, one line. */
-export function reviewAndPackLine(
+/** Week 9: review one picked line as "passed" (E-20). */
+export function reviewLine(
   client: PoolClient,
   actorId: string,
   orderItemId: string,
 ): Promise<void> {
-  return notYet(9, 'reviewAndPackLine', client, actorId, orderItemId);
+  return call(client, 'SELECT review_line($1, $2)', [orderItemId, actorId]);
+}
+
+/** Week 9: pack one reviewed line. */
+export function packLine(
+  client: PoolClient,
+  actorId: string,
+  orderItemId: string,
+): Promise<void> {
+  return call(client, 'SELECT pack_line($1, $2)', [orderItemId, actorId]);
+}
+
+/** Week 9: review, then pack, one line. */
+export async function reviewAndPackLine(
+  client: PoolClient,
+  actorId: string,
+  orderItemId: string,
+): Promise<void> {
+  await reviewLine(client, actorId, orderItemId);
+  await packLine(client, actorId, orderItemId);
+}
+
+/** Week 9: how a held line is resolved (research.md R3). */
+export type HeldLineResolution =
+  | { kind: 'return' }
+  | { kind: 'adjust'; quantity: number; reason: string }
+  | { kind: 'partial'; note: string }
+  | {
+      kind: 'cancel';
+      reason: string;
+      disposition?: 'ReturnedManually' | 'Kept' | 'MovedToNewOrder' | null;
+      dispositionNote?: string | null;
+    };
+
+/** Week 9: resolve a held line's case, or return or cancel a line held after a partial shipment. */
+export function resolveHeldLine(
+  client: PoolClient,
+  actorId: string,
+  orderItemId: string,
+  resolution: HeldLineResolution,
+): Promise<void> {
+  switch (resolution.kind) {
+    case 'return':
+      return call(client, 'SELECT return_held_line($1, $2)', [orderItemId, actorId]);
+    case 'adjust':
+      return call(client, 'SELECT adjust_held_line($1, $2, $3, $4)', [
+        orderItemId,
+        actorId,
+        resolution.quantity,
+        resolution.reason,
+      ]);
+    case 'partial':
+      return call(client, 'SELECT agree_partial_shipment($1, $2, $3)', [
+        orderItemId,
+        actorId,
+        resolution.note,
+      ]);
+    case 'cancel':
+      return call(client, 'SELECT cancel_held_line($1, $2, $3, $4, $5)', [
+        orderItemId,
+        actorId,
+        resolution.reason,
+        resolution.disposition ?? null,
+        resolution.dispositionNote ?? null,
+      ]);
+  }
 }
 
 /** Week 10: create a shipment, with customer agreement when lines stay behind. */

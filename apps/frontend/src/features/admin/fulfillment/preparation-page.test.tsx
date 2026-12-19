@@ -73,12 +73,17 @@ describe('PreparationPage (specs/008-ready-list-picking US1–US5)', () => {
       200,
       view({ badge: 'on_hold', lines: [{ ...view().order.lines[0], lineStatus: 'Held' }] }, [
         lineState({
-          openDiscrepancy: {
+          case: {
+            status: 'Open',
             expectedQuantity: 3,
             actualQuantity: 1,
             reason: 'قطعة واحدة على الرف',
             reportedBy: { email: 'me@example.com' },
             reportedAt: '2026-12-19T09:05:00.000Z',
+            resolution: null,
+            resolvedBy: null,
+            resolvedAt: null,
+            note: null,
           },
         }),
       ]),
@@ -124,5 +129,62 @@ describe('PreparationPage (specs/008-ready-list-picking US1–US5)', () => {
     open(PICK, 'en');
     expect(await screen.findByText('Current preparer')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Record pick' })).toBeInTheDocument();
+  });
+});
+
+describe('PreparationPage, week 9 (specs/009-fulfillment-close US1–US5)', () => {
+  const AT = '2026-12-19T09:05:00.000Z';
+  const openCase = {
+    status: 'Open' as const,
+    expectedQuantity: 3,
+    actualQuantity: 1,
+    reason: 'قطعة واحدة على الرف',
+    reportedBy: { email: 'me@example.com' },
+    reportedAt: AT,
+    resolution: null,
+    resolvedBy: null,
+    resolvedAt: null,
+    note: null,
+  };
+  const heldView = () =>
+    view({ badge: 'on_hold', lines: [{ ...view().order.lines[0], lineStatus: 'Held' }] }, [
+      lineState({ case: openCase, stock: { physical: 5, reserved: 3, available: 2 } }),
+    ]);
+
+  it('reads On hold with a held line and offers the resolver the decisions, then In fulfillment after a return', async () => {
+    const returned = view({ badge: 'in_fulfillment' }, [
+      lineState({
+        case: { ...openCase, status: 'Resolved', resolution: 'ReturnedToOpen', resolvedBy: { email: 'me@example.com' }, resolvedAt: AT },
+      }),
+    ]);
+    const fetch = answerInTurn([200, heldView()], [200, result('returned', returned)]);
+    open(['inventory.resolve_discrepancy']);
+    expect(await screen.findByRole('radio', { name: 'رجوع للتجهيز' })).toBeChecked();
+    expect(screen.getAllByText('معلّق').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('radio', { name: 'تسوية المخزون' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'شحن جزئي بموافقة العميل' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'حفظ القرار' }));
+    expect(await screen.findByText('رجع البند للتجهيز.')).toBeInTheDocument();
+    expect(sent(fetch, 1).url).toBe(`/api/admin/fulfillment/orders/${ORDER_ID}/lines/l1/return`);
+    expect(screen.getAllByText('جاري التجهيز').length).toBeGreaterThan(0);
+    expect(screen.queryByText('معلّق')).toBeNull();
+    expect(screen.getByText('حُسم الفرق: رجوع للتجهيز')).toBeInTheDocument();
+  });
+
+  it('shows review and packing on an open line to a reviewer who does not pick', async () => {
+    answerInTurn([200, view({}, [lineState({ picked: true })])]);
+    open(['fulfillment.review']);
+    expect(await screen.findByRole('button', { name: 'مراجعة: سليم' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تسجيل التجهيز' })).toBeNull();
+  });
+
+  it('speaks English left to right for the new parts', async () => {
+    answerInTurn([200, heldView()]);
+    open(['inventory.resolve_discrepancy', 'inventory.adjust', 'orders.cancel'], 'en');
+    expect(await screen.findByText('Resolve the stock discrepancy')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Adjust stock' })).toBeInTheDocument();
+    expect(screen.getByText('Variant balance', { exact: false })).toBeDefined();
+    expect(document.documentElement).toHaveAttribute('dir', 'ltr');
   });
 });

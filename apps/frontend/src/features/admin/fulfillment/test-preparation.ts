@@ -30,6 +30,8 @@ export const line = (extra: Partial<OrderLineView> = {}): OrderLineView => ({
   lineStatus: 'Open',
   forSale: true,
   available: null,
+  reviewed: false,
+  packed: false,
   ...extra,
 });
 
@@ -80,13 +82,17 @@ export const lineState = (extra: Partial<PreparationLineView> = {}): Preparation
   orderItemId: 'l1',
   latestPick: null,
   picked: false,
-  openDiscrepancy: null,
+  case: null,
+  review: null,
+  packing: null,
+  stock: null,
   ...extra,
 });
 
 export const view = (orderExtra: Partial<OrderDetail> = {}, lines = [lineState()]): PreparationView => ({
   order: order(orderExtra),
   lines,
+  reviewerMustDiffer: false,
 });
 
 export const result = (outcome: PreparationActionResult['outcome'], preparation: PreparationView) => ({

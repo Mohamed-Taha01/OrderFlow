@@ -1,5 +1,5 @@
-import { PERMISSION_KEYS, type Me, type PermissionKey } from '@orderflow/shared'
-import { ClipboardCheckIcon, ClipboardListIcon, FolderTreeIcon, LayoutDashboardIcon, LockIcon, PackageCheckIcon, PackageIcon, UsersIcon } from 'lucide-react'
+import { PERMISSION_KEYS, PREPARATION_PERMISSION_KEYS, type Me, type PermissionKey } from '@orderflow/shared'
+import { ClipboardCheckIcon, ClipboardListIcon, FolderTreeIcon, LayoutDashboardIcon, LockIcon, PackageCheckIcon, PackageIcon, PackageOpenIcon, UsersIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { PageError, PageLoading } from '@/components/page-state'
@@ -14,6 +14,7 @@ import { VerifyEmailPage } from '@/features/admin/auth/verify-email-page'
 import { CreateStorePage } from '@/features/admin/stores/create-store-page'
 import { MembersPage } from '@/features/admin/members/members-page'
 import { fulfillmentMessages } from '@/features/admin/fulfillment/messages'
+import { InProgressPage } from '@/features/admin/fulfillment/in-progress-page'
 import { PreparationPage } from '@/features/admin/fulfillment/preparation-page'
 import { ReadyListPage } from '@/features/admin/fulfillment/ready-list-page'
 import { orderMessages } from '@/features/admin/orders/messages'
@@ -76,9 +77,16 @@ function MemberArea() {
           { to: '/categories', label: productMessages(locale).nav.categories, icon: FolderTreeIcon },
         ]
         // specs/008-ready-list-picking: the ready list is the preparers' work list.
-        if (membership.isOwner || membership.permissions.includes('fulfillment.pick')) {
-          nav.splice(2, 0, { to: '/fulfillment', label: fulfillmentMessages(locale).nav.ready, icon: ClipboardCheckIcon })
+        const can = (key: PermissionKey) => membership.isOwner || membership.permissions.includes(key)
+        const fulfillmentNav: AdminNavItem[] = []
+        if (can('fulfillment.pick')) {
+          fulfillmentNav.push({ to: '/fulfillment', label: fulfillmentMessages(locale).nav.ready, icon: ClipboardCheckIcon })
         }
+        // specs/009-fulfillment-close FR-032: reviewers, packers, and resolvers work from this list.
+        if (PREPARATION_PERMISSION_KEYS.some(can)) {
+          fulfillmentNav.push({ to: '/preparation', label: fulfillmentMessages(locale).nav.inProgress, icon: PackageOpenIcon })
+        }
+        nav.splice(2, 0, ...fulfillmentNav)
         const canReceive = membership.isOwner || membership.permissions.includes('inventory.receive')
         if (canReceive) {
           nav.push({ to: '/stock/receipts/new', label: productMessages(locale).nav.receipt, icon: PackageCheckIcon })
@@ -130,12 +138,16 @@ function useOrderPermissions() {
   }
 }
 
-/** The ready list and preparation; the API refuses anyone without `fulfillment.pick` anyway. */
+/** The ready list; the API refuses anyone without `fulfillment.pick` anyway. */
 function ReadyList() {
   const permissions = useOrderPermissions()
   return <ReadyListPage canStart={permissions.permissions.includes('fulfillment.pick')} />
 }
 
+/**
+ * The preparation screen and the in-preparation list open with any of the
+ * four preparation keys; the API checks each action's own key (specs/009 R4).
+ */
 function Preparation() {
   const permissions = useOrderPermissions()
   const me = useMe().data?.user.id ?? ''
@@ -232,6 +244,7 @@ export default function AdminRoutes() {
         <Route path="orders/:id/edit" element={<EditOrder />} />
         <Route path="fulfillment" element={<ReadyList />} />
         <Route path="fulfillment/orders/:id" element={<Preparation />} />
+        <Route path="preparation" element={<InProgressPage />} />
         <Route path="products" element={<Products />} />
         <Route path="products/new" element={<NewProduct />} />
         <Route path="products/:id" element={<Product />} />
