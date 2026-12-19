@@ -16,6 +16,7 @@ import {
   type OrderSource,
   type OrderStatus,
   type Page,
+  type ReadyOrderRow,
   type ShipmentStatus,
   staffBadge,
 } from '@orderflow/shared';
@@ -144,6 +145,65 @@ export class OrderRegisterService {
     };
   }
 
+  /**
+   * The ready list (specs/008-ready-list-picking research.md R9): the store's
+   * `Ready` orders, the longest waiting first. "Ready since" is the newest
+   * history row that moved the order to `Ready`; an order without one (set
+   * up by hand) falls back to its last change.
+   */
+  async readyList(member: CurrentMember, page: number): Promise<Page<ReadyOrderRow>> {
+    const offset = (page - 1) * ORDER_LIST_PAGE_SIZE;
+    const rows = await this.tenant.withTenant(
+      member.storeId,
+      (tx) =>
+        tx.$queryRaw<
+          {
+            id: string;
+            order_number: string;
+            customer_name: string | null;
+            deposit_status: DepositStatus;
+            active_line_count: number;
+            piece_count: number;
+            ready_at: Date;
+            total_count: number;
+          }[]
+        >`
+        SELECT o.id, o.order_number, o.customer_name, o.deposit_status,
+               lines.active_line_count, lines.piece_count,
+               COALESCE(ready.at, o.updated_at) AS ready_at,
+               count(*) OVER ()::int AS total_count
+          FROM orders o
+          CROSS JOIN LATERAL (
+            SELECT count(*)::int AS active_line_count, COALESCE(sum(i.quantity), 0)::int AS piece_count
+              FROM order_items i
+             WHERE i.store_id = o.store_id AND i.order_id = o.id AND i.line_status <> 'Cancelled'
+          ) lines
+          LEFT JOIN LATERAL (
+            SELECT max(h.created_at) AS at
+              FROM order_status_history h
+             WHERE h.store_id = o.store_id AND h.order_id = o.id
+               AND h.subject = 'Order' AND h.field = 'status' AND h.new_status = 'Ready'
+          ) ready ON true
+         WHERE o.store_id = ${member.storeId}::uuid AND o.order_status = 'Ready'
+         ORDER BY ready_at ASC, o.order_number ASC
+         LIMIT ${ORDER_LIST_PAGE_SIZE} OFFSET ${offset}`,
+    );
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        orderNumber: row.order_number,
+        customerName: row.customer_name,
+        activeLineCount: row.active_line_count,
+        pieceCount: row.piece_count,
+        depositStatus: row.deposit_status,
+        readyAt: row.ready_at.toISOString(),
+      })),
+      page,
+      pageSize: ORDER_LIST_PAGE_SIZE,
+      total: rows[0]?.total_count ?? 0,
+    };
+  }
+
   /** One order of the member's store, or 404 `order_not_found` (FR-006–FR-008). */
   async detail(member: CurrentMember, id: string): Promise<OrderDetail> {
     const detail = await this.tenant.withTenant(member.storeId, (tx) =>
@@ -216,9 +276,16 @@ export class OrderRegisterService {
       storeId,
       order.items.map((item) => item.variantId),
     );
+    // Takeover rows carry the previous and the new preparer's user ids
+    // (specs/008-ready-list-picking research.md R8).
+    const preparers = order.statusHistory
+      .filter((row) => row.subject === 'Order' && row.field === 'preparer')
+      .flatMap((row) => [row.oldStatus, row.newStatus]);
     const authors = [
       order.createdById,
       order.depositReceivedById,
+      order.preparationStartedById,
+      ...preparers,
       ...order.statusHistory.map((row) => row.changedById),
       ...order.contactAttempts.map((row) => row.createdById),
     ].filter((userId): userId is string => userId !== null);
@@ -294,6 +361,16 @@ export class OrderRegisterService {
         createdAt: shipment.handedOverAt.toISOString(),
       })),
       hasShipment: order.shipments.length > 0,
+      preparation:
+        order.preparationStartedById && order.preparationStartedAt
+          ? {
+              by: {
+                id: order.preparationStartedById,
+                email: emails.get(order.preparationStartedById) ?? '',
+              },
+              since: order.preparationStartedAt.toISOString(),
+            }
+          : null,
       timeline: timeline(
         order.statusHistory,
         order.contactAttempts,
@@ -415,6 +492,8 @@ function timeline(
     let event: TimelineEvent | undefined;
     let rank = 1;
     let lineId: string | null = null;
+    let from = row.oldStatus;
+    let to = row.newStatus;
     if (row.subject === 'Order') {
       if (row.field === 'status') {
         event = row.oldStatus === null ? 'created' : 'status_changed';
@@ -424,6 +503,11 @@ function timeline(
       } else if (row.field === 'deposit_disposition') {
         event = 'deposit_disposition';
         rank = 4;
+      } else if (row.field === 'preparer') {
+        // specs/008-ready-list-picking research.md R8: from and to are user ids.
+        event = 'preparation_taken_over';
+        from = row.oldStatus ? (emails.get(row.oldStatus) ?? '') : null;
+        to = emails.get(row.newStatus) ?? '';
       } else {
         event = ORDER_PARTS[row.field];
       }
@@ -438,14 +522,18 @@ function timeline(
       if (row.field === 'reservation') event = 'reservation_refused';
       else if (row.field === 'quantity') event = 'line_quantity_changed';
       else if (row.field === 'unit_price') event = 'line_price_changed';
+      // A pick: from is the expected quantity, reason the picked one (R8).
+      else if (row.field === 'picking') event = row.newStatus === 'Picked' ? 'line_picked' : 'line_short';
       else if (row.field === 'status') {
         event =
           row.oldStatus === null
             ? 'line_added'
-            : row.newStatus === 'Cancelled' &&
-                row.reason === 'removed_before_confirmation'
-              ? 'line_removed'
-              : 'status_changed';
+            : row.newStatus === 'Held'
+              ? 'line_held'
+              : row.newStatus === 'Cancelled' &&
+                  row.reason === 'removed_before_confirmation'
+                ? 'line_removed'
+                : 'status_changed';
       }
     }
     // Shipment rows and consumed reservations arrive with week 10.
@@ -460,8 +548,8 @@ function timeline(
           : { kind: 'customer' },
         event,
         lineId,
-        from: row.oldStatus,
-        to: row.newStatus,
+        from,
+        to,
         reason: row.reason,
       },
     });

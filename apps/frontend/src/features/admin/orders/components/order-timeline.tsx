@@ -94,6 +94,17 @@ export function OrderTimeline({
             entry.to ??
             t.common.none,
         );
+      // specs/008-ready-list-picking research.md R8, R12: from and to are
+      // the preparers' emails; a pick's from is the expected quantity and its
+      // reason the picked one.
+      case 'preparation_taken_over':
+        return tl.preparation_taken_over(entry.from ?? t.common.none, entry.to ?? t.common.none);
+      case 'line_picked':
+        return tl.line_picked(lineName(entry.lineId), quantity(entry.reason), quantity(entry.from));
+      case 'line_short':
+        return tl.line_short(lineName(entry.lineId), quantity(entry.reason), quantity(entry.from));
+      case 'line_held':
+        return tl.line_held(lineName(entry.lineId));
     }
   };
 

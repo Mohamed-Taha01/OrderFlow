@@ -88,6 +88,18 @@ export function isCheckViolation(error: unknown, constraint: string): boolean {
   return message.includes(`"${constraint}"`);
 }
 
+/**
+ * Whether `error` is a unique violation (SQLSTATE 23505) on the named
+ * constraint or index, raised inside a raw query or a database function,
+ * where Prisma reports it as P2010 rather than P2002.
+ */
+export function isDatabaseUniqueViolation(error: unknown, constraint: string): boolean {
+  const cause = driverCause(error);
+  if (!cause || cause.originalCode !== '23505') return false;
+  const message = typeof cause.originalMessage === 'string' ? cause.originalMessage : '';
+  return message.includes(`"${constraint}"`);
+}
+
 /** Whether `error` is a foreign key refusal (P2003, SQLSTATE 23503): a RESTRICT link still points here. */
 export function isForeignKeyViolation(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;

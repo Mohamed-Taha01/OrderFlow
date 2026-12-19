@@ -3,13 +3,14 @@ import type { PoolClient } from 'pg';
 /**
  * The actions the plan.md §17 scenarios perform (research.md R7, plan.md E-06).
  *
- * Week 7's are wired to the real database functions
- * (specs/007-order-confirmation contracts/database.md). Each runs inside a
+ * Weeks 7 and 8 are wired to the real database functions
+ * (specs/007-order-confirmation and specs/008-ready-list-picking
+ * contracts/database.md). Each runs inside a
  * savepoint, so a refused repeat (scenario 2's second confirmation, scenario
  * 5's second cancellation) does not abort the surrounding test transaction.
  * They pass no `expectedUpdatedAt`: the state checks decide (research.md R12).
  *
- * The rest still throw until their week (8, 9, 10). In the due week, replace
+ * The rest still throw until their week (9, 10). In the due week, replace
  * the body with a call to the real operation and remove `.skip` from the
  * scenario. The scenario's expectations do not change.
  */
@@ -88,7 +89,38 @@ export function startPreparation(
   actorId: string,
   orderId: string,
 ): Promise<void> {
-  return notYet(8, 'startPreparation', client, actorId, orderId);
+  return call(client, 'SELECT start_preparation($1, $2)', [orderId, actorId]);
+}
+
+/** Week 8: become the current preparer of an order in fulfillment. */
+export function takeOverPreparation(
+  client: PoolClient,
+  actorId: string,
+  orderId: string,
+): Promise<void> {
+  return call(client, 'SELECT take_over_preparation($1, $2)', [
+    orderId,
+    actorId,
+  ]);
+}
+
+/**
+ * Week 8: record what the current preparer took from the shelf for one line.
+ * Below the line quantity it is short: the line is held and a case opens (E-19).
+ */
+export function recordPick(
+  client: PoolClient,
+  actorId: string,
+  orderItemId: string,
+  pickedQuantity: number,
+  reason: string | null = null,
+): Promise<void> {
+  return call(client, 'SELECT record_pick($1, $2, $3, $4)', [
+    orderItemId,
+    actorId,
+    pickedQuantity,
+    reason,
+  ]);
 }
 
 /** Week 9: review, then pack, one line. */

@@ -299,6 +299,7 @@ const stored = (extra: Partial<OrderDetail> = {}): OrderDetail => ({
     landmark: null,
   },
   notes: null,
+  preparation: null,
   lines: [
     {
       id: LINE_ID,

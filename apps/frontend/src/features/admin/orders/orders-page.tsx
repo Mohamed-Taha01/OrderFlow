@@ -20,7 +20,7 @@ import {
   useOrders,
   type OrderFilters as Filters,
 } from './api';
-import { OrderBadge } from './components/order-badge';
+import { OrderBadge } from '@/components/order-badge';
 import { OrderFilters } from './components/order-filters';
 import { orderMessages } from './messages';
 

@@ -50,6 +50,7 @@ export const testOrder = (extra: Partial<OrderDetail> = {}): OrderDetail => ({
     landmark: null,
   },
   notes: null,
+  preparation: null,
   lines: [testLine()],
   subtotal: '700.00',
   shippingFee: '50.00',

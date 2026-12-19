@@ -441,7 +441,11 @@ export type TimelineEvent =
   | 'deposit_corrected'
   | 'deposit_withdrawn'
   | 'deposit_received'
-  | 'deposit_disposition';
+  | 'deposit_disposition'
+  | 'preparation_taken_over'
+  | 'line_picked'
+  | 'line_short'
+  | 'line_held';
 
 export type TimelineActor =
   { kind: 'member'; email: string } | { kind: 'customer' };
@@ -454,6 +458,11 @@ export interface TimelineEntry {
   from: string | null;
   to: string | null;
   reason: string | null;
+}
+
+export interface PreparerView {
+  by: { id: string; email: string };
+  since: string;
 }
 
 export interface OrderCustomerView {
@@ -488,6 +497,11 @@ export interface OrderDetail {
   collection: { status: CollectionStatus };
   shipments: { id: string; status: ShipmentStatus; createdAt: string }[];
   hasShipment: boolean;
+  /**
+   * The current preparer and since when, from the first start or the latest
+   * takeover; null before preparation (specs/008-ready-list-picking R12).
+   */
+  preparation: PreparerView | null;
   timeline: TimelineEntry[];
   /** `Draft` or `AwaitingConfirmation`: customer, address, and lines may change. */
   editable: boolean;

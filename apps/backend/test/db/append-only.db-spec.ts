@@ -35,6 +35,7 @@ interface World {
   attemptId: string;
   denialId: string;
   imageId: string;
+  pickingId: string;
 }
 
 async function world(client: PoolClient): Promise<World> {
@@ -89,6 +90,11 @@ async function world(client: PoolClient): Promise<World> {
        VALUES ($1, $2, 'orders.cancel') RETURNING id`,
       [store.id, userId],
     ),
+    pickingId: await id(
+      `INSERT INTO picking_records (store_id, order_item_id, expected_quantity, picked_quantity, status, picked_by)
+       VALUES ($1, $2, 1, 1, 'Picked', $3) RETURNING id`,
+      [store.id, itemId, userId],
+    ),
     imageId: await id(
       `INSERT INTO product_images (store_id, product_id, url, storage_key)
        VALUES ($1, $2, 'https://img.test/1.jpg', $3) RETURNING id`,
@@ -104,6 +110,8 @@ const APPEND_ONLY: [table: string, idKey: keyof World, column: string][] = [
   ['order_status_history', 'historyId', 'reason'],
   ['contact_attempts', 'attemptId', 'notes'],
   ['permission_denials', 'denialId', 'permission_key'],
+  // Week 8: a recorded shelf count is evidence (specs/008-ready-list-picking R7).
+  ['picking_records', 'pickingId', 'status'],
 ];
 
 const refused: Statement[] = [
@@ -111,7 +119,10 @@ const refused: Statement[] = [
     [
       `UPDATE ${table}`,
       (w) => [
-        `UPDATE ${table} SET ${column} = 'rewritten' WHERE id = $1`,
+        // Picking records hold no text: rewrite the count instead.
+        table === 'picking_records'
+          ? `UPDATE ${table} SET picked_quantity = 0 WHERE id = $1`
+          : `UPDATE ${table} SET ${column} = 'rewritten' WHERE id = $1`,
         [w[key]],
       ],
     ],
@@ -198,6 +209,12 @@ const allowed: Statement[] = [
             `INSERT INTO order_status_history (store_id, order_id, subject, subject_id, new_status)
              VALUES ($1, $2, 'Order', $2, 'Ready')`,
             [w.storeId, w.orderId],
+          ];
+        case 'picking_records':
+          return [
+            `INSERT INTO picking_records (store_id, order_item_id, expected_quantity, picked_quantity, status, picked_by)
+             VALUES ($1, $2, 1, 0, 'Short', $3)`,
+            [w.storeId, w.itemId, w.userId],
           ];
         case 'contact_attempts':
           return [

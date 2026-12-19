@@ -74,6 +74,10 @@ export const CONTACT_RESULTS = [
 export type ContactResult = (typeof CONTACT_RESULTS)[number];
 export const contactResultSchema = z.enum(CONTACT_RESULTS);
 
+export const PICKING_STATUSES = ['Picked', 'Short'] as const;
+export type PickingStatus = (typeof PICKING_STATUSES)[number];
+export const pickingStatusSchema = z.enum(PICKING_STATUSES);
+
 export const STOCK_MOVEMENT_TYPES = [
   'Opening',
   'Receipt',
