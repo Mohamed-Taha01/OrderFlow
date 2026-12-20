@@ -1,12 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
-import type { CreateStoreInput, Me, PublicStore } from '@orderflow/shared';
-import { ApiError, isUniqueViolation, uniqueViolationToFields } from '../../common/errors/api-error';
+import type { CreateStoreInput, Me, PublicStore, StoreSettings, StoreSettingsUpdate } from '@orderflow/shared';
+import type { CurrentMember } from '../../common/auth/current-member';
+import {
+  ApiError,
+  isCheckViolation,
+  isUniqueViolation,
+  uniqueViolationToFields,
+} from '../../common/errors/api-error';
 import { TenantService } from '../../common/tenant/tenant.service';
 import type { Tx } from '../../common/tenant/with-tenant';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import type { AuthUser } from '../auth/auth-user';
 import { AuthService } from '../auth/auth.service';
+
+const SETTINGS_SELECT = { shippingFee: true, lowStockThreshold: true, requireDifferentReviewer: true } as const;
+
+/** The database CHECKs behind each setting, for a value that got past the schema. */
+const SETTINGS_CHECKS: Record<string, keyof StoreSettings> = {
+  stores_shipping_fee_nonneg_check: 'shippingFee',
+  stores_low_stock_threshold_nonneg_check: 'lowStockThreshold',
+  stores_low_stock_threshold_max_check: 'lowStockThreshold',
+};
 
 const alreadyHasStore = () =>
   new ApiError(HttpStatus.CONFLICT, 'already_has_store', 'This account already has a store.');
@@ -72,6 +87,51 @@ export class StoresService {
       select: { shippingFee: true, lowStockThreshold: true, timezone: true, requireDifferentReviewer: true },
     });
     return { ...store, shippingFee: store.shippingFee.toFixed(2) };
+  }
+
+  /**
+   * specs/011-daily-dashboard research.md R6: the settings `settings.manage`
+   * covers this week, for the member's own store. The guard has checked the
+   * permission; RLS (`stores_update`) limits any write to `app.store_id`.
+   */
+  settings(member: CurrentMember): Promise<StoreSettings> {
+    return this.tenant.withTenant(member.storeId, async (tx) => {
+      const store = await tx.store.findUniqueOrThrow({ where: { id: member.storeId }, select: SETTINGS_SELECT });
+      return { ...store, shippingFee: store.shippingFee.toFixed(2) };
+    });
+  }
+
+  /**
+   * Writes only the fields sent (research.md R7: the last save wins per
+   * field). The fee applies to quotes and orders created afterwards; orders
+   * keep the fee they were created with (plan.md §7.1).
+   */
+  async updateSettings(member: CurrentMember, input: StoreSettingsUpdate): Promise<StoreSettings> {
+    try {
+      return await this.tenant.withTenant(member.storeId, async (tx) => {
+        const store = await tx.store.update({
+          where: { id: member.storeId },
+          data: {
+            ...(input.shippingFee !== undefined ? { shippingFee: input.shippingFee } : {}),
+            ...(input.lowStockThreshold !== undefined ? { lowStockThreshold: input.lowStockThreshold } : {}),
+            ...(input.requireDifferentReviewer !== undefined
+              ? { requireDifferentReviewer: input.requireDifferentReviewer }
+              : {}),
+          },
+          select: SETTINGS_SELECT,
+        });
+        return { ...store, shippingFee: store.shippingFee.toFixed(2) };
+      });
+    } catch (error) {
+      for (const [constraint, field] of Object.entries(SETTINGS_CHECKS)) {
+        if (isCheckViolation(error, constraint)) {
+          throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_input', 'The setting is out of range.', {
+            [field]: 'invalid',
+          });
+        }
+      }
+      throw error;
+    }
   }
 
   /**

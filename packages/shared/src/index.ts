@@ -18,3 +18,4 @@ export * from './orders';
 export * from './fulfillment';
 export * from './shipments';
 export * from './tracking';
+export * from './dashboard';

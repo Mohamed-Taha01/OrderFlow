@@ -1,8 +1,12 @@
-import { Body, Controller, Get, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import {
   type Adjustment,
   adjustmentSchema,
   type GoodsReceipt,
+  type LowStockQuery,
+  lowStockQuerySchema,
+  type LowStockRow,
+  type Page,
   goodsReceiptSchema,
   type OpeningBalance,
   openingBalanceSchema,
@@ -20,6 +24,19 @@ const Id = () => new ParseUUIDPipe({ errorHttpStatusCode: HttpStatus.NOT_FOUND }
 @Controller('admin')
 export class StockAdminController {
   constructor(private readonly inventory: InventoryService) {}
+
+  /**
+   * specs/011-daily-dashboard contracts/http-api.md: the variants behind the
+   * dashboard's low-stock counter. Any active member, like the product list.
+   */
+  @Get('stock/low')
+  @Header('Cache-Control', 'no-store')
+  lowStock(
+    @Member() member: CurrentMember,
+    @Query({ schema: lowStockQuerySchema }) query: LowStockQuery,
+  ): Promise<Page<LowStockRow>> {
+    return this.inventory.lowStock(member, query.page);
+  }
 
   @Get('variants/:id/stock')
   stock(

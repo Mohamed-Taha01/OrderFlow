@@ -13,6 +13,7 @@ import type {
   CreateProductInput,
   GoodsReceiptInput,
   OpeningBalanceInput,
+  LowStockRow,
   Page,
   ProductDetail,
   ProductImageSummary,
@@ -42,6 +43,7 @@ export const productKeys = {
   variantSearch: (q: string) => ['variants', 'search', q] as const,
   variantStock: (id: string, page: number) =>
     ['variants', 'stock', id, page] as const,
+  lowStock: (page: number) => ['stock', 'low', page] as const,
 };
 
 // ---------------------------------------------------------------------------
@@ -327,5 +329,18 @@ export function useDeleteProduct() {
       client.removeQueries({ queryKey: productKeys.detail(id) });
       void client.invalidateQueries({ queryKey: productKeys.all });
     },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// specs/011-daily-dashboard: the variants behind the low-stock counter
+// ---------------------------------------------------------------------------
+
+export function useLowStock(page: number) {
+  return useQuery({
+    queryKey: productKeys.lowStock(page),
+    queryFn: ({ signal }) =>
+      api.get<Page<LowStockRow>>(`/admin/stock/low${query({ page: page > 1 ? page : undefined })}`, signal),
+    placeholderData: keepPreviousData,
   });
 }

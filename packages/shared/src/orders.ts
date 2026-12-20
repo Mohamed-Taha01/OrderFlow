@@ -220,6 +220,21 @@ function many<T extends z.ZodType<string>>(item: T) {
     );
 }
 
+/**
+ * The six order counters of the dashboard (plan.md §13.2,
+ * specs/011-daily-dashboard research.md R1). The rule behind each name lives
+ * once, in the API, and serves both the counter and the filtered list.
+ */
+export const ORDER_QUEUES = [
+  'awaiting_confirmation',
+  'awaiting_deposit',
+  'ready',
+  'in_fulfillment',
+  'on_hold',
+  'out_for_delivery',
+] as const;
+export type OrderQueue = (typeof ORDER_QUEUES)[number];
+
 export const orderListQuerySchema = z
   .object({
     q: z
@@ -232,6 +247,10 @@ export const orderListQuerySchema = z
     source: many(z.enum(ORDER_SOURCES)),
     from: dateSchema.optional().transform((value) => value ?? null),
     to: dateSchema.optional().transform((value) => value ?? null),
+    queue: z
+      .enum(ORDER_QUEUES)
+      .optional()
+      .transform((value) => value ?? null),
     page: z.coerce.number().int().min(1).max(10_000).default(1),
   })
   .refine((query) => !query.from || !query.to || query.from <= query.to, {

@@ -3,6 +3,7 @@ import { newVariantSchema } from './catalog'
 import {
   adjustmentSchema,
   goodsReceiptSchema,
+  lowStockQuerySchema,
   openingBalanceSchema,
   STOCK_QUANTITY_MAX,
 } from './inventory'
@@ -87,5 +88,16 @@ describe('adjustmentSchema', () => {
     expect(codes(adjustmentSchema.safeParse({ quantity: -100_001, reason: 'Count' }))).toEqual([
       ['quantity', 'quantity_invalid'],
     ])
+  })
+})
+
+describe('lowStockQuerySchema (specs/011-daily-dashboard contracts/shared.md)', () => {
+  it('defaults to page 1 and reads a page from the address', () => {
+    expect(lowStockQuerySchema.parse({})).toEqual({ page: 1 })
+    expect(lowStockQuerySchema.parse({ page: '3' })).toEqual({ page: 3 })
+  })
+
+  it.each([0, -1, 'x'])('refuses the page %p', (page) => {
+    expect(lowStockQuerySchema.safeParse({ page }).success).toBe(false)
   })
 })

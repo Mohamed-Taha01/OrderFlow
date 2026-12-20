@@ -353,6 +353,19 @@ describe('record rules', () => {
 describe('store and membership rules (week 2)', () => {
   afterAll(closePool);
 
+  it('caps the low-stock threshold at 1000 (specs/011-daily-dashboard data-model.md)', async () => {
+    await inTransaction(async (client) => {
+      const { storeId } = await fixture(client);
+      await client.query(`UPDATE stores SET low_stock_threshold = 0 WHERE id = $1`, [storeId]);
+      await client.query(`UPDATE stores SET low_stock_threshold = 1000 WHERE id = $1`, [storeId]);
+      await expectPgError(
+        attempt(client, `UPDATE stores SET low_stock_threshold = 1001 WHERE id = $1`, [storeId]),
+        '23514',
+        'stores_low_stock_threshold_max_check',
+      );
+    });
+  });
+
   it('refuses a reserved word as a slug', async () => {
     await inTransaction(async (client) => {
       for (const slug of ['www', 'api', 'admin', 'app', 'static', 'assets', 'mail']) {

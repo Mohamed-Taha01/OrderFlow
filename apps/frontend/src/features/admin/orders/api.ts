@@ -15,6 +15,7 @@ import type {
   OrderActionInput,
   OrderActionResult,
   OrderDetail,
+  OrderQueue,
   OrderQuoteRequestInput,
   OrderRow,
   OrderSource,
@@ -36,6 +37,8 @@ export interface OrderFilters {
   source: OrderSource[];
   from: string;
   to: string;
+  /** A dashboard counter's list (specs/011-daily-dashboard R13). */
+  queue: OrderQueue | null;
   page: number;
 }
 
@@ -46,6 +49,7 @@ export const NO_FILTERS: OrderFilters = {
   source: [],
   from: '',
   to: '',
+  queue: null,
   page: 1,
 };
 
@@ -56,7 +60,8 @@ export function isFiltered(filters: OrderFilters): boolean {
     filters.status.length ||
     filters.source.length ||
     filters.from ||
-    filters.to,
+    filters.to ||
+    filters.queue,
   );
 }
 
@@ -77,6 +82,7 @@ export function listQuery(filters: OrderFilters): string {
   for (const source of filters.source) search.append('source', source);
   if (filters.from) search.set('from', filters.from);
   if (filters.to) search.set('to', filters.to);
+  if (filters.queue) search.set('queue', filters.queue);
   if (filters.page > 1) search.set('page', String(filters.page));
   const text = search.toString();
   return text ? `?${text}` : '';

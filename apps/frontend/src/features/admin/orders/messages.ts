@@ -52,6 +52,8 @@ const ar = {
     to: 'إلى تاريخ',
     drafts: 'المسودات',
     clear: 'مسح البحث والفلاتر',
+    fromDashboard: 'قائمة من لوحة التحكم',
+    removeQueue: (label: string) => `إزالة: ${label}`,
     empty: 'لا توجد طلبات بعد. الطلبات من المتجر والطلبات اليدوية تظهر هنا.',
     noMatch: 'لا توجد طلبات تطابق البحث.',
     columns: {
@@ -386,6 +388,8 @@ const en: OrderMessages = {
     to: 'To',
     drafts: 'Drafts',
     clear: 'Clear search and filters',
+    fromDashboard: 'A list from the dashboard',
+    removeQueue: (label: string) => `Remove: ${label}`,
     empty: 'No orders yet. Storefront and manual orders appear here.',
     noMatch: 'No orders match the search.',
     columns: {
