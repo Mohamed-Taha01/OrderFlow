@@ -12,6 +12,8 @@ import {
   normalizeEgyptianPhone,
   ORDER_LIST_PAGE_SIZE,
   type OrderListQuery,
+  ORDER_QUEUES,
+  type OrderQueue,
   type OrderRow,
   type OrderSource,
   type OrderStatus,
@@ -28,6 +30,7 @@ import type { Tx } from '../../common/tenant/with-tenant';
 import { Prisma } from '../../generated/prisma/client';
 import { ProductsService } from '../catalog/products.service';
 import { MembersService } from '../stores/members.service';
+import { OPEN_STATUSES, queuePredicate } from './order-queues';
 import { orderNotFound } from './orders.errors';
 
 /** `%`, `_`, and `\` typed in the search are matched as themselves. */
@@ -90,6 +93,8 @@ export class OrderRegisterService {
     if (query.source.length > 0) {
       where.push(Prisma.sql`o.source::text IN (${Prisma.join(query.source)})`);
     }
+    // specs/011-daily-dashboard R13: the dashboard counter's own rule.
+    if (query.queue) where.push(queuePredicate(query.queue));
     // Calendar days in the store's timezone (Africa/Cairo by default).
     const zone = Prisma.sql`(SELECT timezone FROM stores WHERE id = ${storeId}::uuid)`;
     if (query.from) {
@@ -145,6 +150,24 @@ export class OrderRegisterService {
       pageSize: ORDER_LIST_PAGE_SIZE,
       total: rows[0]?.total_count ?? 0,
     };
+  }
+
+  /**
+   * The dashboard's order counters (specs/011-daily-dashboard research.md
+   * R2): one pass over the store's open orders, one `FILTER` per queue, with
+   * the same predicates as the `queue` list filter. Runs in the caller's
+   * transaction so all counters share one snapshot.
+   */
+  async queueCounts(tx: Tx, storeId: string): Promise<Record<OrderQueue, number>> {
+    const columns = ORDER_QUEUES.map(
+      (queue) => Prisma.sql`count(*) FILTER (WHERE ${queuePredicate(queue)})::int AS ${Prisma.raw(queue)}`,
+    );
+    const rows = await tx.$queryRaw<Record<OrderQueue, number>[]>`
+      SELECT ${Prisma.join(columns, ', ')}
+        FROM orders o
+       WHERE o.store_id = ${storeId}::uuid
+         AND o.order_status::text IN (${Prisma.join([...OPEN_STATUSES])})`;
+    return Object.fromEntries(ORDER_QUEUES.map((queue) => [queue, rows[0][queue]])) as Record<OrderQueue, number>;
   }
 
   /**

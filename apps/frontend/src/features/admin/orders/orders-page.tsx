@@ -1,10 +1,12 @@
 import {
+  ORDER_QUEUES,
   ORDER_SOURCES,
   ORDER_STATUSES,
+  type OrderQueue,
   type OrderSource,
   type OrderStatus,
 } from '@orderflow/shared';
-import { ClipboardListIcon, PlusIcon } from 'lucide-react';
+import { ClipboardListIcon, LayoutDashboardIcon, PlusIcon, XIcon } from 'lucide-react';
 import { useDeferredValue } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/page-header';
@@ -21,6 +23,7 @@ import {
   type OrderFilters as Filters,
 } from './api';
 import { OrderBadge } from '@/components/order-badge';
+import { orderQueueLabel } from '@/components/order-queue';
 import { OrderFilters } from './components/order-filters';
 import { orderMessages } from './messages';
 
@@ -47,6 +50,9 @@ function readFilters(params: URLSearchParams): Filters {
       ),
     from: date('from'),
     to: date('to'),
+    queue: (ORDER_QUEUES as readonly string[]).includes(params.get('queue') ?? '')
+      ? (params.get('queue') as OrderQueue)
+      : null,
     page: Number.isInteger(page) && page > 1 ? page : 1,
   };
 }
@@ -89,6 +95,27 @@ export function OrdersPage({ canCreate }: { canCreate: boolean }) {
           ) : null
         }
       />
+
+      {filters.queue ? (
+        <div
+          role="status"
+          aria-label={t.list.fromDashboard}
+          className="flex w-fit items-center gap-2 rounded-full border bg-accent px-3 py-1 text-sm"
+        >
+          <LayoutDashboardIcon className="size-4 text-muted-foreground" aria-hidden />
+          {orderQueueLabel(locale, filters.queue)}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            aria-label={t.list.removeQueue(orderQueueLabel(locale, filters.queue))}
+            onClick={() => change({ ...filters, queue: null, page: 1 })}
+          >
+            <XIcon aria-hidden />
+          </Button>
+        </div>
+      ) : null}
 
       <OrderFilters value={filters} onChange={change} />
 

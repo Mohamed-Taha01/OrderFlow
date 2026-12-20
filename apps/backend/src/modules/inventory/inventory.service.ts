@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
-import type { Adjustment, GoodsReceipt, StockView, VariantStock } from '@orderflow/shared';
+import type { Adjustment, GoodsReceipt, LowStockRow, Page, StockView, VariantStock } from '@orderflow/shared';
 import type { CurrentMember } from '../../common/auth/current-member';
 import { ApiError, isCheckViolation, isUniqueViolation } from '../../common/errors/api-error';
 import { TenantService } from '../../common/tenant/tenant.service';
 import type { Tx } from '../../common/tenant/with-tenant';
+import { Prisma } from '../../generated/prisma/client';
+import { StoresService } from '../stores/stores.service';
 import { MOVEMENTS_PAGE_SIZE } from './inventory.schemas';
 
 export const variantNotFound = () => new ApiError(HttpStatus.NOT_FOUND, 'not_found', 'No such variant.');
@@ -30,7 +32,10 @@ export interface OpeningLine {
  */
 @Injectable()
 export class InventoryService {
-  constructor(private readonly tenant: TenantService) {}
+  constructor(
+    private readonly tenant: TenantService,
+    private readonly stores: StoresService,
+  ) {}
 
   /**
    * One `Opening` movement per line above 0, inside the caller's transaction
@@ -161,6 +166,30 @@ export class InventoryService {
     return balances;
   }
 
+  /**
+   * How many variants are low (specs/011-daily-dashboard research.md R3), in
+   * the caller's transaction: the dashboard's counter.
+   */
+  async lowStockCount(tx: Tx, storeId: string, threshold: number): Promise<number> {
+    const rows = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM (${lowStockSql(storeId, threshold)}) low`;
+    return rows[0].n;
+  }
+
+  /** The low variants, lowest available first, at the store's current threshold. */
+  lowStock(member: CurrentMember, page: number): Promise<Page<LowStockRow>> {
+    return this.tenant.withTenant(member.storeId, async (tx) => {
+      const { lowStockThreshold } = await this.stores.orderSettings(tx, member.storeId);
+      // One transaction is one connection: its queries run one after the other.
+      const total = await this.lowStockCount(tx, member.storeId, lowStockThreshold);
+      const items = await tx.$queryRaw<LowStockRow[]>`
+        SELECT low.* FROM (${lowStockSql(member.storeId, lowStockThreshold)}) low
+         ORDER BY low.available, low."productName", low.size NULLS FIRST, low.color NULLS FIRST, low."variantId"
+         LIMIT ${LOW_STOCK_PAGE_SIZE} OFFSET ${(page - 1) * LOW_STOCK_PAGE_SIZE}`;
+      return { items, page, pageSize: LOW_STOCK_PAGE_SIZE, total };
+    });
+  }
+
   /** Locks the variant's balance row for this transaction, or 404 when the store has no such variant. */
   private async lockBalance(tx: Tx, storeId: string, variantId: string): Promise<void> {
     const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -211,4 +240,30 @@ export class InventoryService {
       },
     };
   }
+}
+
+export const LOW_STOCK_PAGE_SIZE = 25;
+
+/**
+ * plan.md §9 and §13.2, specs/011-daily-dashboard data-model.md § Low-stock
+ * variant: a variant for sale (it and its product `Published`) whose
+ * available quantity is at or below the threshold, the storefront's "only N
+ * left" rule. A variant with no balance row counts as zero.
+ */
+function lowStockSql(storeId: string, threshold: number): Prisma.Sql {
+  return Prisma.sql`
+    SELECT v.id AS "variantId", p.id AS "productId", p.name AS "productName", v.sku, v.size, v.color,
+           COALESCE(b.physical, 0)::int AS physical, COALESCE(b.reserved, 0)::int AS reserved,
+           (COALESCE(b.physical, 0) - COALESCE(b.reserved, 0))::int AS available
+      FROM product_variants v
+      JOIN products p ON p.store_id = v.store_id AND p.id = v.product_id
+      LEFT JOIN (
+        SELECT i.variant_id, sum(i.physical_quantity) AS physical, sum(i.reserved_quantity) AS reserved
+          FROM inventory i
+         WHERE i.store_id = ${storeId}::uuid
+         GROUP BY i.variant_id
+      ) b ON b.variant_id = v.id
+     WHERE v.store_id = ${storeId}::uuid
+       AND v.status = 'Published' AND p.status = 'Published'
+       AND COALESCE(b.physical, 0) - COALESCE(b.reserved, 0) <= ${threshold}`;
 }

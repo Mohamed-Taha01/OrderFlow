@@ -8,7 +8,7 @@
 | Initial market | Egypt |
 | Later market | GCC |
 | Product type | Multi-tenant commerce and order-operations platform |
-| Delivery status | Weeks 0–5 done (foundation; data model, statuses, order-number counter, database tests; auth, store creation, permissions, RLS; product catalog, variants, photos, stock ledger; storefront browsing, first milestone reached; cart and guest checkout). Week 6 (admin orders, manual order, customer lookup by phone) is next |
+| Delivery status | Weeks 0–5 done (foundation; data model, statuses, order-number counter, database tests; auth, store creation, permissions, RLS; product catalog, variants, photos, stock ledger; storefront browsing, first milestone reached; cart and guest checkout). Weeks 6–10 done (admin orders and manual orders; confirmation, deposit, and reservation; ready list and picking; fulfillment close; shipping and customer tracking). Week 11 (daily dashboard and store settings) is implemented on `011-daily-dashboard`, awaiting review |
 | Initial delivery | Pilot for one store |
 | Capacity | One developer, 3–4 hours per day |
 | Requirements source | `OrderFlow_BRD_AR_v1` (25 November 2026) |
@@ -887,7 +887,7 @@ Capacity: 5 days × 3–4 hours, about 15–20 hours a week. Fourteen weeks is a
 | 9 | Hold, discrepancy, review, packing, and the edit block after `Ready` | Fulfillment close |
 | 10 | Partial shipment, courier handover with the physical deduction, delivered or failed, customer tracking, cancellation until delivery | Shipping as the customer sees it |
 | 11 | Counters, shipping fee, reviewer setting, low-stock threshold | Daily dashboard |
-| 12 | Isolation security, fixes, acceptance scenarios | Release candidate |
+| 12 | Isolation security, fixes, acceptance scenarios, store identity settings (name, logo, colors, default language, description, contact details; moved from week 11, `specs/011-daily-dashboard`) | Release candidate |
 | 13 | Pilot on the real store | Live operation |
 | 14 | Stabilization | MVP v1.0 |
 
@@ -988,7 +988,7 @@ A visually finished screen is not a finished feature.
 5. First vertical slice: create a product with variants and stock, and show it on the storefront.
 6. Then cart and order creation, then confirmation, deposit, and reservation, then fulfillment, then partial shipment and tracking.
 
-Steps 1 to 5 are done. The repository, Docker services, CI, and Spec Kit are in place, and the week-1 schema, statuses, and scenario tests are frozen (`specs/001-data-model`). Registration, store creation, permissions, and RLS shipped in week 2 (`specs/002-store-onboarding`). Products with variants, color photos, opening balance, and goods receipt shipped in week 3 (`specs/003-product-catalog`); its manual walk-through and the SC-001 and SC-002 timings are still open. The storefront shipped in week 4 (`specs/004-storefront`): the store's identity, a paged grid with categories and Arabic-aware search, and a product page with per-pair stock labels, in Arabic and English. The first milestone in §18 is reached. Step 6 started in week 5 with the cart and guest checkout (`specs/005-storefront-checkout`): a cart per store on the device, a server-priced quote, guest checkout with a `+20` number and a governorate, the store's flat fee, an order number from the monthly counter, and a confirmation kept on the device, with no stock reserved; the manual walk-through at phone and desktop width and the SC-001 timing are still open. The admin half of scenario 1 (the order in the merchant's list) is due in week 6.
+Steps 1 to 5 are done. The repository, Docker services, CI, and Spec Kit are in place, and the week-1 schema, statuses, and scenario tests are frozen (`specs/001-data-model`). Registration, store creation, permissions, and RLS shipped in week 2 (`specs/002-store-onboarding`). Products with variants, color photos, opening balance, and goods receipt shipped in week 3 (`specs/003-product-catalog`); its manual walk-through and the SC-001 and SC-002 timings are still open. The storefront shipped in week 4 (`specs/004-storefront`): the store's identity, a paged grid with categories and Arabic-aware search, and a product page with per-pair stock labels, in Arabic and English. The first milestone in §18 is reached. Step 6 started in week 5 with the cart and guest checkout (`specs/005-storefront-checkout`): a cart per store on the device, a server-priced quote, guest checkout with a `+20` number and a governorate, the store's flat fee, an order number from the monthly counter, and a confirmation kept on the device, with no stock reserved; the manual walk-through at phone and desktop width and the SC-001 timing are still open. The admin half of scenario 1 (the order in the merchant's list) is due in week 6. Weeks 6 to 10 completed the order cycle (`specs/006-admin-orders` to `specs/010-shipping-tracking`). Week 11 (`specs/011-daily-dashboard`) opens the admin on seven counters of §13.2, each leading to a list of the same length, adds a low-stock variant list, and adds a settings screen under `settings.manage` for the flat shipping fee, the low-stock threshold, and the different-reviewer setting; store identity settings moved to week 12.
 
 ---
 

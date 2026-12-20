@@ -7,6 +7,8 @@ import { addImage, createCategory, createProduct } from './support/storefront';
 import { countAll, createBody, editBody, insertOrder, skuOf } from './support/admin-orders';
 import type { OrderDetail, OrderRow, Page } from '@orderflow/shared';
 import { handOver, packedOrder, shippingVariant } from './support/shipping';
+import { seedDashboardStore } from './support/dashboard';
+import { ORDER_QUEUES, type DashboardView, type LowStockRow, type StoreSettings } from '@orderflow/shared';
 
 /**
  * plan.md §17 scenario 12, API half: an owner of store A cannot reach store
@@ -445,6 +447,45 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
       const { a } = await twoStoresWithOrders();
       const lookup = await a.agent.get(`/api/admin/customers/lookup?phone=${encodeURIComponent('01512345678')}`).expect(200);
       expect(lookup.body).toEqual({ found: false });
+    });
+  });
+  describe("week 11: store A's dashboard and settings never read or change store B (specs/011-daily-dashboard SC-006)", () => {
+    it("B's orders and low variants never reach A's counters or lists", async () => {
+      const a = await ownerWithStore(t);
+      const b = await ownerWithStore(t);
+      await seedDashboardStore(t.db, b.storeId, b.userId);
+
+      const dashboard = (await a.agent.get('/api/admin/dashboard').expect(200)).body as DashboardView;
+      expect(dashboard).toEqual({
+        queues: Object.fromEntries(ORDER_QUEUES.map((queue) => [queue, 0])),
+        lowStock: 0,
+        lowStockThreshold: 3,
+      });
+      for (const queue of ORDER_QUEUES) {
+        const list = await a.agent.get(`/api/admin/orders?queue=${queue}`).expect(200);
+        expect((list.body as Page<OrderRow>).total).toBe(0);
+      }
+      const low = (await a.agent.get('/api/admin/stock/low').expect(200)).body as Page<LowStockRow>;
+      expect(low.total).toBe(0);
+    });
+
+    it("A's settings change, carrying B's store id and slug, changes A only", async () => {
+      const a = await ownerWithStore(t);
+      const b = await ownerWithStore(t);
+      const before = (await b.agent.get('/api/admin/settings').expect(200)).body as StoreSettings;
+
+      const saved = await a.agent
+        .patch('/api/admin/settings')
+        .send({ shippingFee: '45', lowStockThreshold: 9, requireDifferentReviewer: true, storeId: b.storeId, slug: b.store.slug })
+        .expect(200);
+      expect(saved.body).toEqual({ shippingFee: '45.00', lowStockThreshold: 9, requireDifferentReviewer: true });
+
+      expect((await b.agent.get('/api/admin/settings').expect(200)).body).toEqual(before);
+      const { rows } = await t.db.query(
+        'SELECT shipping_fee::text AS fee, low_stock_threshold AS threshold, require_different_reviewer AS reviewer FROM stores WHERE id = $1',
+        [b.storeId],
+      );
+      expect(rows[0]).toEqual({ fee: '0.00', threshold: 3, reviewer: false });
     });
   });
 });

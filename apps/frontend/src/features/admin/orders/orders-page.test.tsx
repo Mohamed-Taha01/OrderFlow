@@ -114,6 +114,36 @@ describe('OrdersPage', () => {
     expect(screen.getByRole('searchbox')).toHaveValue('');
   });
 
+  it('opens on a dashboard queue, shows it as a chip, keeps it with a status filter, and removes it (specs/011 R13)', async () => {
+    const fetch = answerFetch(200, page([row()]));
+    const user = userEvent.setup();
+    renderPage(<OrdersPage canCreate />, { path: '/orders?queue=on_hold' });
+    await screen.findByRole('link', { name: 'RUNX-2612-0042' });
+
+    expect(urls(fetch)).toContain('/api/admin/orders?queue=on_hold');
+    const chip = screen.getByRole('status', { name: 'قائمة من لوحة التحكم' });
+    expect(chip).toHaveTextContent('معلّق');
+
+    await user.click(screen.getByRole('button', { name: 'المسودات' }));
+    await waitFor(() =>
+      expect(urls(fetch)).toContain('/api/admin/orders?status=Draft&queue=on_hold'),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'إزالة: معلّق' }));
+    await waitFor(() =>
+      expect(urls(fetch)).toContain('/api/admin/orders?status=Draft'),
+    );
+    expect(screen.queryByRole('status', { name: 'قائمة من لوحة التحكم' })).not.toBeInTheDocument();
+  });
+
+  it('drops an unknown queue from the address', async () => {
+    const fetch = answerFetch(200, page([row()]));
+    renderPage(<OrdersPage canCreate />, { path: '/orders?queue=shipped' });
+    await screen.findByRole('link', { name: 'RUNX-2612-0042' });
+    expect(urls(fetch)).toContain('/api/admin/orders');
+    expect(urls(fetch).some((url) => url.includes('queue='))).toBe(false);
+  });
+
   it('shows loading, then an error with retry', async () => {
     answerFetch(500, { code: 'unknown' });
     renderPage(<OrdersPage canCreate />, { path: '/orders' });

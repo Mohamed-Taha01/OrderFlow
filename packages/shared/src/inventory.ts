@@ -89,3 +89,32 @@ export interface VariantStock {
   /** Newest first. */
   movements: Page<StockMovementRow>;
 }
+
+// ---------------------------------------------------------------------------
+// Low stock (specs/011-daily-dashboard contracts/shared.md, data-model.md
+// § Low-stock variant)
+// ---------------------------------------------------------------------------
+
+export const lowStockQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+});
+export type LowStockQueryInput = z.input<typeof lowStockQuerySchema>;
+export type LowStockQuery = z.output<typeof lowStockQuerySchema>;
+
+/**
+ * A variant for sale whose available quantity is at or below the store's
+ * low-stock threshold, the storefront's "only N left" rule. Every number
+ * comes from the server.
+ */
+export interface LowStockRow {
+  variantId: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  size: string | null;
+  color: string | null;
+  physical: number;
+  reserved: number;
+  /** Physical minus reserved. */
+  available: number;
+}

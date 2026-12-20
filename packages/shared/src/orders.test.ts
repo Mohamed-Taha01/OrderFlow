@@ -5,6 +5,7 @@ import {
   editOrderSchema,
   MANUAL_SOURCES,
   missingFields,
+  ORDER_QUEUES,
   orderListQuerySchema,
 } from './orders';
 
@@ -331,6 +332,7 @@ describe('orderListQuerySchema', () => {
       source: ['WhatsApp'],
       from: '2026-12-01',
       to: '2026-12-18',
+      queue: null,
       page: 2,
     });
   });
@@ -342,8 +344,30 @@ describe('orderListQuerySchema', () => {
       source: [],
       from: null,
       to: null,
+      queue: null,
       page: 1,
     });
+  });
+
+  it.each(ORDER_QUEUES)('takes the dashboard queue %s (specs/011-daily-dashboard R13)', (queue) => {
+    expect(orderListQuerySchema.parse({ queue }).queue).toBe(queue);
+  });
+
+  it('refuses an unknown queue on the queue field', () => {
+    const result = orderListQuerySchema.safeParse({ queue: 'Shipped' });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].path).toEqual(['queue']);
+  });
+
+  it('names the six order queues of the dashboard', () => {
+    expect([...ORDER_QUEUES]).toEqual([
+      'awaiting_confirmation',
+      'awaiting_deposit',
+      'ready',
+      'in_fulfillment',
+      'on_hold',
+      'out_for_delivery',
+    ]);
   });
 
   it('refuses an unknown status, a bad date, and from after to', () => {

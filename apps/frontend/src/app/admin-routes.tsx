@@ -1,5 +1,5 @@
-import { PERMISSION_KEYS, PREPARATION_PERMISSION_KEYS, type Me, type PermissionKey } from '@orderflow/shared'
-import { ClipboardCheckIcon, ClipboardListIcon, FolderTreeIcon, LayoutDashboardIcon, LockIcon, PackageCheckIcon, PackageIcon, PackageOpenIcon, UsersIcon } from 'lucide-react'
+import { PERMISSION_KEYS, type Me, type PermissionKey } from '@orderflow/shared'
+import { LockIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { PageError, PageLoading } from '@/components/page-state'
@@ -13,27 +13,26 @@ import { SignInPage } from '@/features/admin/auth/sign-in-page'
 import { VerifyEmailPage } from '@/features/admin/auth/verify-email-page'
 import { CreateStorePage } from '@/features/admin/stores/create-store-page'
 import { MembersPage } from '@/features/admin/members/members-page'
-import { fulfillmentMessages } from '@/features/admin/fulfillment/messages'
 import { InProgressPage } from '@/features/admin/fulfillment/in-progress-page'
 import { PreparationPage } from '@/features/admin/fulfillment/preparation-page'
 import { ReadyListPage } from '@/features/admin/fulfillment/ready-list-page'
 import { ShippingPage } from '@/features/admin/shipments/shipping-page'
-import { orderMessages } from '@/features/admin/orders/messages'
 import { OrderDetailPage } from '@/features/admin/orders/order-detail-page'
 import { EditOrderPage, NewOrderPage } from '@/features/admin/orders/order-form-page'
 import { OrdersPage } from '@/features/admin/orders/orders-page'
 import { CategoriesPage } from '@/features/admin/products/categories-page'
-import { productMessages } from '@/features/admin/products/messages'
 import { ProductDetailPage, type ProductPermissions } from '@/features/admin/products/product-detail-page'
 import { ProductFormPage } from '@/features/admin/products/product-form-page'
 import { ProductsPage } from '@/features/admin/products/products-page'
 import { ReceiptPage } from '@/features/admin/products/receipt-page'
+import { LowStockPage } from '@/features/admin/products/low-stock-page'
+import { DashboardPage } from '@/features/admin/dashboard/dashboard-page'
 import { memberMessages } from '@/features/admin/members/messages'
-import { StoreHomePage } from '@/features/admin/stores/store-home-page'
+import { SettingsPage } from '@/features/admin/settings/settings-page'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { messages } from '@/lib/messages'
 import { useUiStore } from '@/stores/ui-store'
-import { AdminLayout, type AdminNavItem } from './layouts/admin-layout'
+import { adminNav } from './admin-nav'
+import { AdminLayout } from './layouts/admin-layout'
 import { AuthLayout } from './layouts/auth-layout'
 
 type Step = '/sign-in' | '/verify-email' | '/disabled' | '/create-store' | '/'
@@ -66,36 +65,11 @@ function Gate({ allowed, children }: { allowed: Step[]; children: (me: Me | null
 
 function MemberArea() {
   const locale = useUiStore((state) => state.locale)
-  const copy = messages(locale)
   return (
     <Gate allowed={['/']}>
       {(me) => {
         const membership = me!.membership!
-        const nav: AdminNavItem[] = [
-          { to: '/', label: copy.home, icon: LayoutDashboardIcon },
-          { to: '/orders', label: orderMessages(locale).nav.orders, icon: ClipboardListIcon },
-          { to: '/products', label: productMessages(locale).nav.products, icon: PackageIcon },
-          { to: '/categories', label: productMessages(locale).nav.categories, icon: FolderTreeIcon },
-        ]
-        // specs/008-ready-list-picking: the ready list is the preparers' work list.
-        const can = (key: PermissionKey) => membership.isOwner || membership.permissions.includes(key)
-        const fulfillmentNav: AdminNavItem[] = []
-        if (can('fulfillment.pick')) {
-          fulfillmentNav.push({ to: '/fulfillment', label: fulfillmentMessages(locale).nav.ready, icon: ClipboardCheckIcon })
-        }
-        // specs/009-fulfillment-close FR-032: reviewers, packers, and resolvers work from this list.
-        if (PREPARATION_PERMISSION_KEYS.some(can)) {
-          fulfillmentNav.push({ to: '/preparation', label: fulfillmentMessages(locale).nav.inProgress, icon: PackageOpenIcon })
-        }
-        nav.splice(2, 0, ...fulfillmentNav)
-        const canReceive = membership.isOwner || membership.permissions.includes('inventory.receive')
-        if (canReceive) {
-          nav.push({ to: '/stock/receipts/new', label: productMessages(locale).nav.receipt, icon: PackageCheckIcon })
-        }
-        // FR-016: the team page is the owner's alone; the API refuses anyone else anyway.
-        if (membership.isOwner) {
-          nav.push({ to: '/members', label: memberMessages(locale).title, icon: UsersIcon })
-        }
+        const nav = adminNav(membership, locale)
         return <AdminLayout membership={membership} email={me!.user.email} nav={nav} />
       }}
     </Gate>
@@ -212,10 +186,9 @@ function NewReceipt() {
   return <ReceiptPage />
 }
 
-function StoreHome() {
-  const me = useMe()
-  const membership = me.data?.membership
-  return membership ? <StoreHomePage membership={membership} /> : null
+function Dashboard() {
+  const membership = useMe().data?.membership
+  return membership ? <DashboardPage membership={membership} /> : null
 }
 
 /** The merchant admin (lazy loaded by router.tsx, so the storefront never downloads it). */
@@ -249,8 +222,9 @@ export default function AdminRoutes() {
         />
       </Route>
       <Route element={<MemberArea />}>
-        <Route index element={<StoreHome />} />
+        <Route index element={<Dashboard />} />
         <Route path="members" element={<Members />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="orders" element={<Orders />} />
         <Route path="orders/new" element={<NewOrder />} />
         <Route path="orders/:id" element={<Order />} />
@@ -263,6 +237,7 @@ export default function AdminRoutes() {
         <Route path="products/new" element={<NewProduct />} />
         <Route path="products/:id" element={<Product />} />
         <Route path="stock/receipts/new" element={<NewReceipt />} />
+        <Route path="stock/low" element={<LowStockPage />} />
         <Route path="categories" element={<Categories />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
