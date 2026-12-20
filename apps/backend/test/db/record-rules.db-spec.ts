@@ -366,6 +366,76 @@ describe('store and membership rules (week 2)', () => {
     });
   });
 
+  describe('store identity (specs/012-release-candidate data-model.md § Migration store_identity)', () => {
+    const refused: [string, string, unknown][] = [
+      ['stores_description_length_check', 'description', 'x'.repeat(501)],
+      ['stores_description_length_check', 'description', ''],
+      ['stores_contact_phone_check', 'contact_phone', '+447700900000'],
+      ['stores_contact_phone_check', 'contact_phone', '01012345678'],
+      ['stores_contact_email_check', 'contact_email', 'HELLO@X.COM'],
+      ['stores_contact_email_check', 'contact_email', 'no-at-sign'],
+      ['stores_contact_address_length_check', 'contact_address', 'x'.repeat(201)],
+      ['stores_primary_color_check', 'primary_color', '#ABCDEF'],
+      ['stores_primary_color_check', 'primary_color', 'teal'],
+      ['stores_logo_pair_check', 'logo_url', 'http://files.test/logo.png'],
+      ['stores_name_length_check', 'name', 'x'.repeat(81)],
+    ];
+
+    it.each(refused)('%s refuses %s = %j', async (constraint, column, value) => {
+      await inTransaction(async (client) => {
+        const { storeId } = await fixture(client);
+        await expectPgError(
+          attempt(client, `UPDATE stores SET ${column} = $2 WHERE id = $1`, [storeId, value]),
+          '23514',
+          constraint,
+        );
+      });
+    });
+
+    it('accepts a full identity written as orderflow_app under its own store', async () => {
+      await inTransaction(async (client) => {
+        const { storeId } = await fixture(client);
+        await asApp(client, storeId);
+        const updated = await client.query(
+          `UPDATE stores SET name = $2, description = $3, contact_phone = $4, contact_email = $5,
+             contact_address = $6, primary_color = $7, logo_url = $8, logo_storage_key = $9
+           WHERE id = $1`,
+          [
+            storeId,
+            'x'.repeat(80),
+            'x'.repeat(500),
+            '+201012345678',
+            'hello@nour.example',
+            'x'.repeat(200),
+            '#0f766e',
+            'http://files.test/stores/s/logo/a.png',
+            'stores/s/logo/a.png',
+          ],
+        );
+        expect(updated.rowCount).toBe(1);
+        await client.query(
+          `UPDATE stores SET logo_url = NULL, logo_storage_key = NULL, description = NULL,
+             contact_email = NULL, contact_address = NULL, primary_color = NULL WHERE id = $1`,
+          [storeId],
+        );
+      });
+    });
+
+    it.each(['slug', 'currency', 'timezone', 'store_code'])(
+      'orderflow_app cannot change %s (R2)',
+      async (column) => {
+        await inTransaction(async (client) => {
+          const { storeId } = await fixture(client);
+          await asApp(client, storeId);
+          await expectPgError(
+            attempt(client, `UPDATE stores SET ${column} = ${column} WHERE id = $1`, [storeId]),
+            '42501',
+          );
+        });
+      },
+    );
+  });
+
   it('refuses a reserved word as a slug', async () => {
     await inTransaction(async (client) => {
       for (const slug of ['www', 'api', 'admin', 'app', 'static', 'assets', 'mail']) {

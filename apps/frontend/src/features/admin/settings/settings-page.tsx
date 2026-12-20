@@ -21,15 +21,18 @@ import { ApiError } from '@/lib/api'
 import { errorFields } from '@/lib/error-messages'
 import { useUiStore } from '@/stores/ui-store'
 import { useSettings, useUpdateSettings } from './api'
+import { IdentityForm } from './components/identity-form'
+import { LogoField } from './components/logo-field'
 import { settingsMessages } from './messages'
 
 const FIELDS = ['shippingFee', 'lowStockThreshold', 'requireDifferentReviewer'] as const
 type Field = (typeof FIELDS)[number]
 
 /**
- * specs/011-daily-dashboard US2–US4: the flat shipping fee, the low-stock
- * threshold, and the different-reviewer setting. The server holds the values
- * and checks every change; the form sends only what was changed.
+ * The store's identity and logo (specs/012-release-candidate US1), then the
+ * flat shipping fee, the low-stock threshold, and the different-reviewer
+ * setting (specs/011-daily-dashboard US2–US4). Each form sends only what was
+ * changed; the server holds the values and checks every change.
  */
 export function SettingsPage() {
   const locale = useUiStore((state) => state.locale)
@@ -51,7 +54,21 @@ export function SettingsPage() {
           <PageError onRetry={() => void settings.refetch()} />
         )
       ) : (
-        <SettingsForm settings={settings.data} />
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <h2 className="text-base">{t.identity.title}</h2>
+              </CardTitle>
+              <p className="text-sm text-muted-foreground">{t.identity.hint}</p>
+            </CardHeader>
+            <CardContent className="grid gap-6">
+              <LogoField settings={settings.data} />
+              <IdentityForm settings={settings.data} />
+            </CardContent>
+          </Card>
+          <SettingsForm settings={settings.data} />
+        </>
       )}
     </div>
   )
@@ -63,7 +80,12 @@ function SettingsForm({ settings }: { settings: StoreSettings }) {
   const update = useUpdateSettings()
   const form = useForm<StoreSettingsUpdateInput, unknown, StoreSettingsUpdate>({
     resolver: zodResolver(storeSettingsUpdateSchema),
-    defaultValues: settings,
+    // Its own three fields only: the identity form owns the rest.
+    defaultValues: {
+      shippingFee: settings.shippingFee,
+      lowStockThreshold: settings.lowStockThreshold,
+      requireDifferentReviewer: settings.requireDifferentReviewer,
+    },
   })
   const { errors, dirtyFields } = form.formState
   const fieldError = (field: Field) => {
@@ -77,7 +99,12 @@ function SettingsForm({ settings }: { settings: StoreSettings }) {
       if (dirtyFields[field]) Object.assign(changed, { [field]: values[field] })
     }
     update.mutate(changed, {
-      onSuccess: (saved) => form.reset(saved),
+      onSuccess: (saved) =>
+        form.reset({
+          shippingFee: saved.shippingFee,
+          lowStockThreshold: saved.lowStockThreshold,
+          requireDifferentReviewer: saved.requireDifferentReviewer,
+        }),
       onError: (error) => {
         for (const [field, code] of Object.entries(errorFields(error))) {
           if ((FIELDS as readonly string[]).includes(field)) form.setError(field as Field, { message: code })

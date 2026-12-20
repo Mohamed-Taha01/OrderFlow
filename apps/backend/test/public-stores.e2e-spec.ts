@@ -22,10 +22,52 @@ describe('Public store lookup (e2e)', () => {
       logoUrl: null,
       primaryColor: null,
       defaultLanguage: 'ar',
+      description: null,
+      contactPhone: null,
+      contactEmail: null,
+      contactAddress: null,
     });
-    expect(Object.keys(response.body).sort()).toEqual(
-      ['defaultLanguage', 'logoUrl', 'name', 'primaryColor', 'slug'],
-    );
+    expect(Object.keys(response.body).sort()).toEqual([
+      'contactAddress',
+      'contactEmail',
+      'contactPhone',
+      'defaultLanguage',
+      'description',
+      'logoUrl',
+      'name',
+      'primaryColor',
+      'slug',
+    ]);
+  });
+
+  it('shows the identity the owner set, and none of the settings (specs/012-release-candidate US2, R7)', async () => {
+    const owner = await ownerWithStore(t);
+    await owner.agent
+      .patch('/api/admin/settings')
+      .send({
+        name: 'Nour Shoes',
+        primaryColor: '#0f766e',
+        defaultLanguage: 'en',
+        description: 'Handmade in Cairo',
+        contactPhone: '01012345678',
+        contactEmail: 'hello@nour.example',
+        contactAddress: 'Nasr City',
+        shippingFee: '60',
+        lowStockThreshold: 9,
+      })
+      .expect(200);
+    const response = await newAgent(t).get(`/api/public/stores/${owner.store.slug}`).expect(200);
+    expect(response.body).toEqual({
+      name: 'Nour Shoes',
+      slug: owner.store.slug,
+      logoUrl: null,
+      primaryColor: '#0f766e',
+      defaultLanguage: 'en',
+      description: 'Handmade in Cairo',
+      contactPhone: '+201012345678',
+      contactEmail: 'hello@nour.example',
+      contactAddress: 'Nasr City',
+    });
   });
 
   it('answers 404 for an unknown, malformed, or disabled store', async () => {

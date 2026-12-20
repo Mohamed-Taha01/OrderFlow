@@ -238,6 +238,11 @@ model Store {
   shippingFee              Decimal     @default(0) @map("shipping_fee") @db.Decimal(12, 2)
   lowStockThreshold        Int         @default(3) @map("low_stock_threshold")
   requireDifferentReviewer Boolean     @default(false) @map("require_different_reviewer")
+  description              String?
+  contactPhone             String?     @map("contact_phone")
+  contactEmail             String?     @map("contact_email")
+  contactAddress           String?     @map("contact_address")
+  logoStorageKey           String?     @map("logo_storage_key")
   status                   StoreStatus @default(Active)
   createdAt                DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 

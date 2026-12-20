@@ -5,8 +5,13 @@ import {
   RESERVED_SLUGS,
   slugSchema,
   storeCodeSchema,
+  STORE_ADDRESS_MAX,
+  STORE_DESCRIPTION_MAX,
+  storeIdentityUpdateFields,
   storeSettingsUpdateSchema,
+  whatsappLink,
 } from './store'
+import { z } from 'zod'
 
 describe('slugSchema', () => {
   it.each(['runx', 'run-x', 'r2d2', 'my-store-1'])('accepts %s', (slug) => {
@@ -115,8 +120,87 @@ describe('storeSettingsUpdateSchema (specs/011-daily-dashboard contracts/shared.
 
   it('strips keys it does not know, so no store id or slug can ride along', () => {
     expect(
-      storeSettingsUpdateSchema.parse({ shippingFee: '5', storeId: 'x', slug: 'other', name: 'X' }),
+      storeSettingsUpdateSchema.parse({ shippingFee: '5', storeId: 'x', slug: 'other', storeCode: 'ABCD' }),
     ).toEqual({ shippingFee: '5.00' })
     expect(codes({ storeId: 'x' })).toEqual([['_', 'no_change']])
+  })
+})
+
+describe('store identity in storeSettingsUpdateSchema (specs/012-release-candidate contracts/shared.md)', () => {
+  const codes = (input: unknown) =>
+    storeSettingsUpdateSchema.safeParse(input).error?.issues.map((issue) => [issue.path.join('.'), issue.message]) ?? []
+  const parse = (input: unknown) => storeSettingsUpdateSchema.parse(input)
+
+  it('takes a full identity', () => {
+    expect(
+      parse({
+        name: '  Nour Shoes ',
+        primaryColor: '#0F766E',
+        defaultLanguage: 'en',
+        description: ' أحذية مصنوعة في مصر ',
+        contactPhone: '01012345678',
+        contactEmail: ' Hello@Nour.Example ',
+        contactAddress: ' Nasr City ',
+      }),
+    ).toEqual({
+      name: 'Nour Shoes',
+      primaryColor: '#0f766e',
+      defaultLanguage: 'en',
+      description: 'أحذية مصنوعة في مصر',
+      contactPhone: '+201012345678',
+      contactEmail: 'hello@nour.example',
+      contactAddress: 'Nasr City',
+    })
+  })
+
+  it.each(['01012345678', '+20 10 1234 5678', '٠١٠١٢٣٤٥٦٧٨'])('stores the phone %p as +201012345678', (contactPhone) => {
+    expect(parse({ contactPhone })).toEqual({ contactPhone: '+201012345678' })
+  })
+
+  it.each([
+    [{ name: '' }, 'name', 'required'],
+    [{ name: 'x'.repeat(81) }, 'name', 'store_name_too_long'],
+    [{ primaryColor: 'teal' }, 'primaryColor', 'color_invalid'],
+    [{ primaryColor: '#abc' }, 'primaryColor', 'color_invalid'],
+    [{ defaultLanguage: 'fr' }, 'defaultLanguage', 'invalid'],
+    [{ description: 'x'.repeat(STORE_DESCRIPTION_MAX + 1) }, 'description', 'description_too_long'],
+    [{ contactPhone: '+447700900000' }, 'contactPhone', 'invalid_phone'],
+    [{ contactPhone: null }, 'contactPhone', 'required'],
+    [{ contactPhone: '' }, 'contactPhone', 'required'],
+    [{ contactPhone: '   ' }, 'contactPhone', 'required'],
+    [{ contactEmail: 'not-an-email' }, 'contactEmail', 'email_invalid'],
+    [{ contactEmail: `${'x'.repeat(250)}@x.eg` }, 'contactEmail', 'email_invalid'],
+    [{ contactAddress: 'x'.repeat(STORE_ADDRESS_MAX + 1) }, 'contactAddress', 'address_too_long'],
+  ])('refuses %j at %s with %s', (input, path, code) => {
+    expect(codes(input)).toEqual([[path, code]])
+  })
+
+  it('clears the optional texts and the color with empty values', () => {
+    expect(parse({ description: '  ', contactEmail: '', contactAddress: '', primaryColor: null })).toEqual({
+      description: null,
+      contactEmail: null,
+      contactAddress: null,
+      primaryColor: null,
+    })
+  })
+
+  it('accepts a save without the phone (required in the form only, spec FR-002)', () => {
+    expect(parse({ name: 'Nour' })).toEqual({ name: 'Nour' })
+  })
+
+  it('strips what is fixed at creation and the logo, which has its own route', () => {
+    expect(
+      parse({ name: 'Nour', slug: 'x', storeCode: 'ABCD', currency: 'USD', timezone: 'UTC', logoUrl: 'http://x' }),
+    ).toEqual({ name: 'Nour' })
+  })
+
+  it('makes the identity fields usable alone, for the identity form', () => {
+    expect(z.object(storeIdentityUpdateFields).parse({ name: 'Nour' })).toEqual({ name: 'Nour' })
+  })
+})
+
+describe('whatsappLink', () => {
+  it('drops the plus of the E.164 number', () => {
+    expect(whatsappLink('+201012345678')).toBe('https://wa.me/201012345678')
   })
 })

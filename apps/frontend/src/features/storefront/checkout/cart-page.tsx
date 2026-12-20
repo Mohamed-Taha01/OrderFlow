@@ -48,7 +48,7 @@ export function EmptyCart({ home, t }: { home: string; t: CheckoutMessages }) {
             key={text}
             className="flex flex-col items-center justify-center gap-1.5 bg-card px-2 py-3 text-center text-[0.7rem] leading-tight font-medium text-muted-foreground sm:flex-row sm:gap-2 sm:px-4 sm:py-3.5 sm:text-xs"
           >
-            <Icon className="size-4 shrink-0 text-primary" aria-hidden />
+            <Icon className="size-4 shrink-0 text-primary-text" aria-hidden />
             {text}
           </li>
         ))}
@@ -133,7 +133,7 @@ export function CartPage({ slug, home }: { slug: string; home: string }) {
             <div className="flex items-center gap-3">
               <div className="grid shrink-0 lg:hidden" aria-hidden>
                 <span className="text-xs text-muted-foreground">{t.total}</span>
-                <span className="text-lg leading-tight font-bold text-primary tabular-nums">{formatMoney(data.total, locale)}</span>
+                <span className="text-lg leading-tight font-bold text-primary-text tabular-nums">{formatMoney(data.total, locale)}</span>
               </div>
               {data.ready ? (
                 <Button asChild size="lg" className="h-12 flex-1 text-base">

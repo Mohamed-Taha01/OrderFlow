@@ -1,4 +1,11 @@
-import type { CourierSuggestions, ShipmentActionResult, ShippingView } from '@orderflow/shared';
+import {
+  type CourierSuggestions,
+  type OrderDetail,
+  orderActions,
+  PERMISSION_KEYS,
+  type ShipmentActionResult,
+  type ShippingView,
+} from '@orderflow/shared';
 import { employeeOf, ownerWithStore } from './support/accounts';
 import { bootApp, type TestApp } from './support/app';
 import { handOver, handOverRequest, packedOrder, shipmentStatusRequest, shippingVariant } from './support/shipping';
@@ -243,6 +250,25 @@ describe('Shipments (e2e)', () => {
       const again = await shipmentStatusRequest(owner.agent, shipmentId, 'Failed');
       expect(again.status).toBe(409);
       expect(again.body.code).toBe('shipment_status_not_allowed');
+
+      // Scenario 9, last sentence (specs/012-release-candidate T037): after
+      // Delivered, the cancel action is gone, and a cancel sent anyway is refused.
+      const detail = (await owner.agent.get(`/api/admin/orders/${order.id}`).expect(200)).body as OrderDetail;
+      expect(detail.hasDeliveredShipment).toBe(true);
+      const state = {
+        orderStatus: detail.orderStatus,
+        depositStatus: detail.deposit.status,
+        confirmed: detail.contact.confirmed,
+        hasDeliveredShipment: detail.hasDeliveredShipment,
+      };
+      expect(orderActions(state, PERMISSION_KEYS).has('cancel')).toBe(false);
+      const cancel = await owner.agent
+        .post(`/api/admin/orders/${order.id}/cancel`)
+        .send({ expectedUpdatedAt: detail.updatedAt, reason: 'too late' });
+      expect(cancel.status).toBe(409);
+      const after = (await owner.agent.get(`/api/admin/orders/${order.id}`).expect(200)).body as OrderDetail;
+      expect(after.orderStatus).toBe('Delivered');
+      expect(await stock(v)).toEqual({ physical: 2, reserved: 0 });
     });
 
     it('refuses an unknown status with 400, a foreign id with 404, and a member without shipping.update with 403', async () => {
