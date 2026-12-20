@@ -1,4 +1,4 @@
-import type { CartQuote, DashboardView, OrderDetail, StoreSettings } from '@orderflow/shared';
+import type { CartQuote, DashboardView, OrderDetail, StoreLogo, StoreSettings } from '@orderflow/shared';
 import { createBody, detailOf, insertOrder } from './support/admin-orders';
 import { employeeOf, ownerWithStore } from './support/accounts';
 import { bootApp, newAgent, type TestApp } from './support/app';
@@ -33,12 +33,235 @@ describe('Store settings (e2e)', () => {
     return rows[0].n;
   }
 
+  /** A 1×1 PNG. */
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const logoFiles = (storeId: string) => t.photos.keys().filter((key) => key.startsWith(`stores/${storeId}/logo/`));
+  const storeRow = async (storeId: string) =>
+    (
+      await t.db.query<Record<string, unknown>>(
+        `SELECT name, slug, store_code, currency, timezone, primary_color, default_language, description,
+                contact_phone, contact_email, contact_address, logo_url, logo_storage_key, shipping_fee::text AS fee
+           FROM stores WHERE id = $1`,
+        [storeId],
+      )
+    ).rows[0];
+
+  describe('store identity (specs/012-release-candidate US1, contracts/http-api.md)', () => {
+    it('reads the whole view, with null for what is not set yet', async () => {
+      const owner = await ownerWithStore(t);
+      const body = (await owner.agent.get('/api/admin/settings').expect(200)).body as StoreSettings;
+      expect(body).toEqual({
+        name: owner.store.name,
+        logoUrl: null,
+        primaryColor: null,
+        defaultLanguage: 'ar',
+        description: null,
+        contactPhone: null,
+        contactEmail: null,
+        contactAddress: null,
+        slug: owner.store.slug,
+        storeCode: owner.store.storeCode,
+        currency: 'EGP',
+        timezone: 'Africa/Cairo',
+        shippingFee: '0.00',
+        lowStockThreshold: 3,
+        requireDifferentReviewer: false,
+      });
+    });
+
+    it('saves the identity sent, stores the phone in E.164, and answers the whole view', async () => {
+      const owner = await ownerWithStore(t);
+      const response = await patch(owner.agent, {
+        name: 'Nour Shoes',
+        primaryColor: '#0F766E',
+        defaultLanguage: 'en',
+        description: 'أحذية مصنوعة في مصر',
+        contactPhone: '01012345678',
+        contactEmail: 'Hello@Nour.Example',
+        contactAddress: 'Nasr City, Cairo',
+      }).expect(200);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.body as StoreSettings).toMatchObject({
+        name: 'Nour Shoes',
+        primaryColor: '#0f766e',
+        defaultLanguage: 'en',
+        description: 'أحذية مصنوعة في مصر',
+        contactPhone: '+201012345678',
+        contactEmail: 'hello@nour.example',
+        contactAddress: 'Nasr City, Cairo',
+        shippingFee: '0.00',
+      });
+      expect((await owner.agent.get('/api/admin/settings').expect(200)).body).toEqual(response.body);
+    });
+
+    it('changes only the fields sent: identity leaves the settings alone, and the reverse', async () => {
+      const owner = await ownerWithStore(t);
+      await patch(owner.agent, { shippingFee: '45', lowStockThreshold: 9, requireDifferentReviewer: true }).expect(200);
+      await patch(owner.agent, { name: 'Renamed', contactPhone: '+201112345678' }).expect(200);
+      let row = await storeRow(owner.storeId);
+      expect(row).toMatchObject({ name: 'Renamed', contact_phone: '+201112345678', fee: '45.00' });
+
+      await patch(owner.agent, { description: 'Kept', primaryColor: '#112233' }).expect(200);
+      await patch(owner.agent, { shippingFee: '50' }).expect(200);
+      row = await storeRow(owner.storeId);
+      expect(row).toMatchObject({ name: 'Renamed', description: 'Kept', primary_color: '#112233', fee: '50.00' });
+    });
+
+    it('takes a save without the phone, but never clears a saved one (spec FR-002)', async () => {
+      const owner = await ownerWithStore(t);
+      await patch(owner.agent, { name: 'No phone yet' }).expect(200);
+      await patch(owner.agent, { contactPhone: '+20 10 1234 5678' }).expect(200);
+      for (const contactPhone of [null, '']) {
+        const refused = await patch(owner.agent, { contactPhone }).expect(400);
+        expect(refused.body).toMatchObject({ code: 'invalid_input', fields: { contactPhone: 'required' } });
+      }
+      expect((await storeRow(owner.storeId)).contact_phone).toBe('+201012345678');
+    });
+
+    it('clears the optional texts and the color with empty values', async () => {
+      const owner = await ownerWithStore(t);
+      await patch(owner.agent, {
+        description: 'D',
+        contactEmail: 'a@b.eg',
+        contactAddress: 'A',
+        primaryColor: '#000000',
+      }).expect(200);
+      const cleared = await patch(owner.agent, {
+        description: '',
+        contactEmail: '',
+        contactAddress: '  ',
+        primaryColor: null,
+      }).expect(200);
+      expect(cleared.body).toMatchObject({ description: null, contactEmail: null, contactAddress: null, primaryColor: null });
+    });
+
+    it.each([
+      [{ name: '' }, 'name', 'required'],
+      [{ name: 'x'.repeat(81) }, 'name', 'store_name_too_long'],
+      [{ primaryColor: 'teal' }, 'primaryColor', 'color_invalid'],
+      [{ defaultLanguage: 'fr' }, 'defaultLanguage', 'invalid'],
+      [{ description: 'x'.repeat(501) }, 'description', 'description_too_long'],
+      [{ contactPhone: '+447700900000' }, 'contactPhone', 'invalid_phone'],
+      [{ contactEmail: 'nope' }, 'contactEmail', 'email_invalid'],
+      [{ contactAddress: 'x'.repeat(201) }, 'contactAddress', 'address_too_long'],
+    ])('refuses %j on %s with %s and changes nothing', async (body, field, code) => {
+      const owner = await ownerWithStore(t);
+      const before = await storeRow(owner.storeId);
+      const response = await patch(owner.agent, body).expect(400);
+      expect(response.body).toMatchObject({ code: 'invalid_input', fields: { [field]: code } });
+      expect(await storeRow(owner.storeId)).toEqual(before);
+    });
+
+    it('ignores the slug, store code, currency, timezone, and logo address in the body (FR-005)', async () => {
+      const owner = await ownerWithStore(t);
+      const before = await storeRow(owner.storeId);
+      await patch(owner.agent, {
+        name: 'Only this',
+        slug: 'taken-over',
+        storeCode: 'ZZZZ',
+        currency: 'USD',
+        timezone: 'UTC',
+        logoUrl: 'http://evil.test/x.png',
+      }).expect(200);
+      expect(await storeRow(owner.storeId)).toEqual({ ...before, name: 'Only this' });
+    });
+
+    describe('logo (R4)', () => {
+      const putLogo = (agent: Awaited<ReturnType<typeof ownerWithStore>>['agent'], file: Buffer, name: string) =>
+        agent.put('/api/admin/settings/logo').attach('file', file, name);
+
+      it('stores a logo, replaces it, deletes the old file, and removes it', async () => {
+        const owner = await ownerWithStore(t);
+        const first = (await putLogo(owner.agent, png, 'logo.png').expect(200)).body as StoreLogo;
+        let row = await storeRow(owner.storeId);
+        expect(row.logo_storage_key).toMatch(new RegExp(`^stores/${owner.storeId}/logo/[0-9a-f-]{36}\\.png$`));
+        expect(first.logoUrl).toBe(row.logo_url);
+        expect(logoFiles(owner.storeId)).toEqual([row.logo_storage_key]);
+        expect((await owner.agent.get('/api/admin/settings').expect(200)).body.logoUrl).toBe(first.logoUrl);
+
+        const second = (await putLogo(owner.agent, png, 'logo2.png').expect(200)).body as StoreLogo;
+        row = await storeRow(owner.storeId);
+        expect(second.logoUrl).not.toBe(first.logoUrl);
+        expect(logoFiles(owner.storeId)).toEqual([row.logo_storage_key]);
+
+        await owner.agent.delete('/api/admin/settings/logo').expect(204);
+        row = await storeRow(owner.storeId);
+        expect(row).toMatchObject({ logo_url: null, logo_storage_key: null });
+        expect(logoFiles(owner.storeId)).toEqual([]);
+        await owner.agent.delete('/api/admin/settings/logo').expect(204);
+      });
+
+      it('refuses a missing, too large, or non-image file, and keeps no file', async () => {
+        const owner = await ownerWithStore(t);
+        const missing = await owner.agent.put('/api/admin/settings/logo').expect(400);
+        expect(missing.body).toMatchObject({ code: 'validation_failed', fields: { file: 'required' } });
+        const big = await putLogo(owner.agent, Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024)]), 'big.png').expect(413);
+        expect(big.body).toMatchObject({ code: 'image_too_large' });
+        const text = await putLogo(owner.agent, Buffer.from('%PDF-1.4 not an image'), 'logo.pdf').expect(415);
+        expect(text.body).toMatchObject({ code: 'image_type_invalid' });
+        expect(logoFiles(owner.storeId)).toEqual([]);
+        expect((await storeRow(owner.storeId)).logo_url).toBeNull();
+      });
+    });
+  });
+
+  describe('identity needs settings.manage (specs/012-release-candidate US3)', () => {
+    it('refuses an employee without the box on all four routes, one denial row each, and keeps no file', async () => {
+      const owner = await ownerWithStore(t);
+      const clerk = await employeeOf(t, owner, ['orders.confirm']);
+      const before = await storeRow(owner.storeId);
+
+      const calls = [
+        () => clerk.agent.get('/api/admin/settings'),
+        () => patch(clerk.agent, { name: 'Hijacked', contactPhone: '01012345678' }),
+        () => clerk.agent.put('/api/admin/settings/logo').attach('file', png, 'logo.png'),
+        () => clerk.agent.delete('/api/admin/settings/logo'),
+      ];
+      for (const [index, call] of calls.entries()) {
+        const response = await call();
+        expect(response.status).toBe(403);
+        expect(response.body.code).toBe('permission_denied');
+        expect(await denials(clerk.userId)).toBe(index + 1);
+      }
+      expect(await storeRow(owner.storeId)).toEqual(before);
+      expect(logoFiles(owner.storeId)).toEqual([]);
+    });
+
+    it('refuses a disabled member on the identity and logo routes', async () => {
+      const owner = await ownerWithStore(t);
+      const manager = await employeeOf(t, owner, ['settings.manage']);
+      await owner.agent.patch(`/api/admin/members/${manager.membershipId}`).send({ status: 'Disabled' }).expect(200);
+      for (const response of [
+        await patch(manager.agent, { name: 'Disabled edit' }),
+        await manager.agent.put('/api/admin/settings/logo').attach('file', png, 'logo.png'),
+        await manager.agent.delete('/api/admin/settings/logo'),
+      ]) {
+        expect(response.status).toBe(403);
+        expect(response.body.code).toBe('member_disabled');
+      }
+      expect((await storeRow(owner.storeId)).name).toBe(owner.store.name);
+      expect(logoFiles(owner.storeId)).toEqual([]);
+    });
+
+    it("changes only the caller's store when the body names another store", async () => {
+      const a = await ownerWithStore(t);
+      const b = await ownerWithStore(t);
+      const beforeB = await storeRow(b.storeId);
+      await patch(a.agent, { name: 'A renamed', storeId: b.storeId, slug: b.store.slug }).expect(200);
+      expect((await storeRow(a.storeId)).name).toBe('A renamed');
+      expect(await storeRow(b.storeId)).toEqual(beforeB);
+    });
+  });
+
   describe('shipping fee (US2)', () => {
     it('reads the defaults of a new store', async () => {
       const owner = await ownerWithStore(t);
       const response = await owner.agent.get('/api/admin/settings').expect(200);
       expect(response.headers['cache-control']).toBe('no-store');
-      expect(response.body as StoreSettings).toEqual({
+      expect(response.body as StoreSettings).toMatchObject({
         shippingFee: '0.00',
         lowStockThreshold: 3,
         requireDifferentReviewer: false,
@@ -61,7 +284,7 @@ describe('Store settings (e2e)', () => {
 
       const saved = await patch(owner.agent, { shippingFee: '60' }).expect(200);
       expect(saved.headers['cache-control']).toBe('no-store');
-      expect(saved.body).toEqual({ shippingFee: '60.00', lowStockThreshold: 3, requireDifferentReviewer: false });
+      expect(saved.body).toMatchObject({ shippingFee: '60.00', lowStockThreshold: 3, requireDifferentReviewer: false });
 
       const before = await detailOf(owner.agent, (earlier.body as OrderDetail).id);
       expect(before).toMatchObject({ shippingFee: '0.00', total: '200.00' });

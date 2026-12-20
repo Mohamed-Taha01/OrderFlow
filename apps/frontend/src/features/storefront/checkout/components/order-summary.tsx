@@ -51,7 +51,7 @@ export function OrderSummary({
           <span className="text-base font-semibold">{t.total}</span>
           <span className="text-xs text-muted-foreground">{t.includesShipping}</span>
         </dt>
-        <dd className="text-xl font-bold text-primary tabular-nums" data-testid="total">
+        <dd className="text-xl font-bold text-primary-text tabular-nums" data-testid="total">
           {formatMoney(totals.total, locale)}
         </dd>
       </div>
@@ -59,7 +59,7 @@ export function OrderSummary({
         <dt className="text-muted-foreground">{t.paymentMethod}</dt>
         <dd>
           <span className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs font-medium">
-            <BanknoteIcon className="size-3.5 text-primary" aria-hidden />
+            <BanknoteIcon className="size-3.5 text-primary-text" aria-hidden />
             {t.cashOnDelivery}
           </span>
         </dd>

@@ -1,6 +1,16 @@
-import type { PublicStore } from '@orderflow/shared'
-import { type CSSProperties, type ReactNode, useEffect, useState } from 'react'
-import { BanknoteIcon, ChevronLeftIcon, PhoneCallIcon, ShoppingBagIcon, TruckIcon } from 'lucide-react'
+import { type PublicStore, whatsappLink } from '@orderflow/shared'
+import { type CSSProperties, type ReactNode, useEffect, useId, useState } from 'react'
+import {
+  BanknoteIcon,
+  ChevronLeftIcon,
+  MailIcon,
+  MapPinIcon,
+  MessageCircleIcon,
+  PhoneCallIcon,
+  PhoneIcon,
+  ShoppingBagIcon,
+  TruckIcon,
+} from 'lucide-react'
 import { Link } from 'react-router'
 import { LocaleSwitch } from '@/components/locale-switch'
 import { PageError, PageLoading } from '@/components/page-state'
@@ -98,7 +108,69 @@ function AnnouncementBar({ t }: { t: CatalogMessages }) {
   )
 }
 
-/** The store's name and a line about it, where to shop, what every order gets, and the rights. */
+/**
+ * How a customer reaches the store (specs/012-release-candidate R7, FR-011):
+ * a call and a WhatsApp chat from the one phone, then the email and the
+ * address when the owner set them. No phone, no block.
+ */
+function StoreContact({ store, t }: { store: PublicStore; t: CatalogMessages }) {
+  const titleId = useId()
+  if (!store.contactPhone) return null
+  const row = 'flex items-center gap-2.5 text-sm text-muted-foreground'
+  const link = `${row} transition-colors hover:text-foreground`
+  const icon = 'flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary-text'
+  return (
+    <section aria-labelledby={titleId} className="grid content-start gap-3">
+      <h2 id={titleId} className="text-sm font-semibold">
+        {t.contact.title}
+      </h2>
+      <ul className="grid gap-2.5">
+        <li>
+          <a href={`tel:${store.contactPhone}`} className={link}>
+            <span className={icon}>
+              <PhoneIcon className="size-3.5" aria-hidden />
+            </span>
+            <span>
+              <span className="sr-only">{t.contact.call} </span>
+              <span dir="ltr">{store.contactPhone}</span>
+            </span>
+          </a>
+        </li>
+        <li>
+          <a href={whatsappLink(store.contactPhone)} target="_blank" rel="noopener noreferrer" className={link}>
+            <span className={icon}>
+              <MessageCircleIcon className="size-3.5" aria-hidden />
+            </span>
+            {t.contact.whatsapp}
+          </a>
+        </li>
+        {store.contactEmail ? (
+          <li>
+            <a href={`mailto:${store.contactEmail}`} className={link}>
+              <span className={icon}>
+                <MailIcon className="size-3.5" aria-hidden />
+              </span>
+              <span className="sr-only">{t.contact.email} </span>
+              <span dir="ltr" className="truncate">
+                {store.contactEmail}
+              </span>
+            </a>
+          </li>
+        ) : null}
+        {store.contactAddress ? (
+          <li className={row}>
+            <span className={icon}>
+              <MapPinIcon className="size-3.5" aria-label={t.contact.address} />
+            </span>
+            <span>{store.contactAddress}</span>
+          </li>
+        ) : null}
+      </ul>
+    </section>
+  )
+}
+
+/** The store's name and a line about it, how to reach it, where to shop, what every order gets, and the rights. */
 function StoreFooter({ store, slug, home, t, year }: { store: PublicStore; slug: string; home: string; t: CatalogMessages; year: string }) {
   const count = useCartCount(slug)
   const locale = useUiStore((state) => state.locale)
@@ -113,14 +185,22 @@ function StoreFooter({ store, slug, home, t, year }: { store: PublicStore; slug:
     'text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:flex max-sm:h-11 max-sm:items-center max-sm:justify-between max-sm:rounded-xl max-sm:border max-sm:bg-background max-sm:px-3.5 max-sm:font-medium max-sm:text-foreground'
   return (
     <footer className="mt-12 border-t bg-card sm:mt-16">
-      <div className="mx-auto grid w-full max-w-6xl gap-7 px-4 py-8 sm:grid-cols-2 sm:gap-10 sm:px-6 sm:py-12 lg:grid-cols-[2fr_1fr_1.5fr]">
+      <div
+        className={cn(
+          'mx-auto grid w-full max-w-6xl gap-7 px-4 py-8 sm:grid-cols-2 sm:gap-10 sm:px-6 sm:py-12',
+          store.contactPhone ? 'lg:grid-cols-[2fr_1.25fr_1fr_1.5fr]' : 'lg:grid-cols-[2fr_1fr_1.5fr]',
+        )}
+      >
         <div className="grid content-start gap-3 max-sm:justify-items-center max-sm:text-center sm:col-span-2 sm:gap-4 lg:col-span-1">
           <div className="flex items-center gap-3">
             <StoreMark store={store} />
             <p className="text-lg font-bold tracking-tight">{store.name}</p>
           </div>
-          <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">{t.footerAbout}</p>
+          <p className="max-w-sm text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
+            {store.description ?? t.footerAbout}
+          </p>
         </div>
+        <StoreContact store={store} t={t} />
         <nav aria-label={t.footerShop} className="grid content-start gap-3">
           <h2 className="text-sm font-semibold max-sm:sr-only">{t.footerShop}</h2>
           <ul className="grid gap-2.5 max-sm:grid-cols-2">
@@ -155,7 +235,7 @@ function StoreFooter({ store, slug, home, t, year }: { store: PublicStore; slug:
                 key={text}
                 className="flex items-center gap-2.5 text-sm text-muted-foreground max-sm:flex-col max-sm:gap-2 max-sm:rounded-xl max-sm:bg-muted/50 max-sm:px-2 max-sm:py-3 max-sm:text-center max-sm:text-xs max-sm:leading-snug"
               >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary max-sm:size-9">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary-text max-sm:size-9">
                   <Icon className="size-3.5 max-sm:size-4" aria-hidden />
                 </span>
                 {text}
@@ -202,7 +282,11 @@ export function StorefrontLayout({ slug, home, children }: { slug: string; home:
 
   const theme = brandTheme(store.data.primaryColor)
   const style = theme
-    ? ({ '--primary': theme.primary, '--primary-foreground': theme.primaryForeground } as CSSProperties)
+    ? ({
+        '--primary': theme.primary,
+        '--primary-foreground': theme.primaryForeground,
+        '--primary-text': theme.primaryText,
+      } as CSSProperties)
     : undefined
 
   const year = formatYear(locale)

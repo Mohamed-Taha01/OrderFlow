@@ -1,15 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
-  type CallHandler,
   Body,
   Controller,
   Delete,
-  type ExecutionContext,
   HttpCode,
-  HttpException,
   HttpStatus,
-  Injectable,
-  type NestInterceptor,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -21,37 +16,15 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { type StoredUpload, uploadToDisk } from '@nestjs/storage';
 import { IMAGE_RULES, type ProductImageSummary } from '@orderflow/shared';
-import { catchError, type Observable, throwError } from 'rxjs';
 import { type CurrentMember, Member, type MemberRequest } from '../../common/auth/current-member';
 import { RequirePermission } from '../../common/auth/require-permission.decorator';
 import { ApiError } from '../../common/errors/api-error';
+import { ImageUploadErrors } from '../../common/uploads/image-upload-errors';
 import { PHOTOS_DISK } from '../../infrastructure/storage/storage.module';
 import { type ImageColor, imageColorSchema, type ImageOrder, imageOrderSchema } from './catalog.schemas';
 import { ProductImagesService } from './product-images.service';
 
 const Id = () => new ParseUUIDPipe({ errorHttpStatusCode: HttpStatus.NOT_FOUND });
-
-/** The upload engine's 413 and 415 in this API's codes (contracts/http-api.md § Errors). */
-@Injectable()
-class ImageUploadErrors implements NestInterceptor {
-  intercept(_context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    return next.handle().pipe(
-      catchError((error: unknown) => {
-        if (error instanceof HttpException && !(error instanceof ApiError)) {
-          if (error.getStatus() === HttpStatus.PAYLOAD_TOO_LARGE) {
-            return throwError(() => new ApiError(HttpStatus.PAYLOAD_TOO_LARGE, 'image_too_large', 'At most 5 MB.'));
-          }
-          if (error.getStatus() === HttpStatus.UNSUPPORTED_MEDIA_TYPE) {
-            return throwError(
-              () => new ApiError(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'image_type_invalid', 'JPEG, PNG, or WebP only.'),
-            );
-          }
-        }
-        return throwError(() => error);
-      }),
-    );
-  }
-}
 
 /**
  * Streams one photo to the photos disk, under the caller's store. The guards

@@ -109,7 +109,7 @@ export function OrderPlacedPage({ slug, home }: { slug: string; home: string }) 
               <BanknoteIcon className="size-3.5" aria-hidden />
               {t.dueOnDelivery}
             </dt>
-            <dd className="text-lg font-bold text-primary tabular-nums">{formatMoney(order.total, locale)}</dd>
+            <dd className="text-lg font-bold text-primary-text tabular-nums">{formatMoney(order.total, locale)}</dd>
           </div>
         </dl>
       </section>
@@ -137,7 +137,7 @@ export function OrderPlacedPage({ slug, home }: { slug: string; home: string }) 
                     <p className="flex items-center gap-2 font-medium">
                       {step.title}
                       {index === 0 ? (
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">{t.nowLabel}</span>
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.7rem] font-semibold text-primary-text">{t.nowLabel}</span>
                       ) : null}
                     </p>
                     <p className="text-sm text-muted-foreground">{step.hint}</p>

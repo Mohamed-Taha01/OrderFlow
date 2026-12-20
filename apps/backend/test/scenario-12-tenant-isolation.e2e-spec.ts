@@ -478,7 +478,7 @@ describe('Scenario 12: tenant isolation through the API (e2e)', () => {
         .patch('/api/admin/settings')
         .send({ shippingFee: '45', lowStockThreshold: 9, requireDifferentReviewer: true, storeId: b.storeId, slug: b.store.slug })
         .expect(200);
-      expect(saved.body).toEqual({ shippingFee: '45.00', lowStockThreshold: 9, requireDifferentReviewer: true });
+      expect(saved.body).toMatchObject({ shippingFee: '45.00', lowStockThreshold: 9, requireDifferentReviewer: true });
 
       expect((await b.agent.get('/api/admin/settings').expect(200)).body).toEqual(before);
       const { rows } = await t.db.query(

@@ -136,7 +136,7 @@ function AddToCart({
     >
       <div className="flex items-center gap-3 max-md:gap-2">
         <div className="grid shrink-0 md:hidden" aria-hidden>
-          <span className="text-lg leading-tight font-bold text-primary tabular-nums">{formatMoney(variant.price, locale)}</span>
+          <span className="text-lg leading-tight font-bold text-primary-text tabular-nums">{formatMoney(variant.price, locale)}</span>
         </div>
         <QuantityStepper value={Math.min(quantity, max)} max={max} onChange={setQuantity} locale={locale} labels={t} size="lg" />
         <Button
@@ -241,14 +241,14 @@ export function ProductPage({ slug, storeName, home }: { slug: string; storeName
             {category ? (
               <Link
                 to={`${home}?category=${category.id}`}
-                className="w-fit text-xs font-semibold tracking-wide text-primary uppercase hover:underline"
+                className="w-fit text-xs font-semibold tracking-wide text-primary-text uppercase hover:underline"
               >
                 {category.name}
               </Link>
             ) : null}
             <h1 className="text-3xl leading-tight font-bold tracking-tight break-words sm:text-4xl">{data.name}</h1>
             <div className="flex flex-wrap items-center gap-3">
-              <p className="text-2xl font-bold tracking-tight text-primary sm:text-3xl" data-testid="price">
+              <p className="text-2xl font-bold tracking-tight text-primary-text sm:text-3xl" data-testid="price">
                 {variant ? formatMoney(variant.price, locale) : displayPrice(data, locale, t)}
               </p>
               {variant ? (

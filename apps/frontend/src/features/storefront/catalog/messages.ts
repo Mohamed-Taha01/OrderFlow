@@ -55,6 +55,13 @@ const copy = {
     footerShop: 'تسوّق',
     trackOrder: 'تتبع طلبك',
     footerAbout: 'منتجات مختارة بعناية، تطلبها في دقيقة وتدفع عند الاستلام.',
+    contact: {
+      title: 'تواصل معنا',
+      call: 'اتصال',
+      whatsapp: 'واتساب',
+      email: 'البريد الإلكتروني',
+      address: 'العنوان',
+    },
     welcome: 'أهلًا بك في',
     heroHint: 'تصفّح منتجاتنا واطلب في دقيقة، وادفع عند الاستلام.',
     perks: {
@@ -122,6 +129,13 @@ const copy = {
     footerShop: 'Shop',
     trackOrder: 'Track your order',
     footerAbout: 'Carefully chosen products. Order in a minute and pay on delivery.',
+    contact: {
+      title: 'Contact us',
+      call: 'Call',
+      whatsapp: 'WhatsApp',
+      email: 'Email',
+      address: 'Address',
+    },
     welcome: 'Welcome to',
     heroHint: 'Browse our products, order in a minute, and pay on delivery.',
     perks: {

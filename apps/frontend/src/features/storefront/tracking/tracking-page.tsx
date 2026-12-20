@@ -128,7 +128,7 @@ function TrackingResult({ view }: { view: TrackingView }) {
         <span className="font-mono text-lg font-semibold tracking-wider" dir="ltr">
           {view.orderNumber}
         </span>
-        <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-semibold text-primary" data-testid="label">
+        <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-semibold text-primary-text" data-testid="label">
           {t.labels[view.label]}
         </span>
       </div>

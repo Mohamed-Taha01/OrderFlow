@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { HttpStatus, Injectable } from '@nestjs/common';
-import type { CreateStoreInput, Me, PublicStore, StoreSettings, StoreSettingsUpdate } from '@orderflow/shared';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { InjectDisk, type StorageDisk } from '@nestjs/storage';
+import type {
+  CreateStoreInput,
+  Me,
+  PublicStore,
+  StoreLogo,
+  StoreSettings,
+  StoreSettingsUpdate,
+} from '@orderflow/shared';
+import * as Sentry from '@sentry/nestjs';
 import type { CurrentMember } from '../../common/auth/current-member';
 import {
   ApiError,
@@ -11,16 +20,55 @@ import {
 import { TenantService } from '../../common/tenant/tenant.service';
 import type { Tx } from '../../common/tenant/with-tenant';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { PHOTOS_DISK } from '../../infrastructure/storage/storage.module';
 import type { AuthUser } from '../auth/auth-user';
 import { AuthService } from '../auth/auth.service';
 
-const SETTINGS_SELECT = { shippingFee: true, lowStockThreshold: true, requireDifferentReviewer: true } as const;
+/** What `GET /api/admin/settings` shows (specs/012-release-candidate contracts/http-api.md). */
+const SETTINGS_SELECT = {
+  name: true,
+  logoUrl: true,
+  primaryColor: true,
+  defaultLanguage: true,
+  description: true,
+  contactPhone: true,
+  contactEmail: true,
+  contactAddress: true,
+  slug: true,
+  storeCode: true,
+  currency: true,
+  timezone: true,
+  shippingFee: true,
+  lowStockThreshold: true,
+  requireDifferentReviewer: true,
+} as const;
 
-/** The database CHECKs behind each setting, for a value that got past the schema. */
+type SettingsRow = Omit<StoreSettings, 'shippingFee' | 'defaultLanguage'> & {
+  shippingFee: { toFixed(digits: number): string };
+  defaultLanguage: string;
+};
+
+function settingsView(store: SettingsRow): StoreSettings {
+  return {
+    ...store,
+    defaultLanguage: store.defaultLanguage === 'en' ? 'en' : 'ar',
+    shippingFee: store.shippingFee.toFixed(2),
+  };
+}
+
+/** The database CHECKs behind each field, for a value that got past the schema. */
 const SETTINGS_CHECKS: Record<string, keyof StoreSettings> = {
   stores_shipping_fee_nonneg_check: 'shippingFee',
   stores_low_stock_threshold_nonneg_check: 'lowStockThreshold',
   stores_low_stock_threshold_max_check: 'lowStockThreshold',
+  stores_name_not_empty_check: 'name',
+  stores_name_length_check: 'name',
+  stores_default_language_check: 'defaultLanguage',
+  stores_primary_color_check: 'primaryColor',
+  stores_description_length_check: 'description',
+  stores_contact_phone_check: 'contactPhone',
+  stores_contact_email_check: 'contactEmail',
+  stores_contact_address_length_check: 'contactAddress',
 };
 
 const alreadyHasStore = () =>
@@ -28,10 +76,13 @@ const alreadyHasStore = () =>
 
 @Injectable()
 export class StoresService {
+  private readonly logger = new Logger(StoresService.name);
+
   constructor(
     private readonly tenant: TenantService,
     private readonly auth: AuthService,
     private readonly prisma: PrismaService,
+    @InjectDisk(PHOTOS_DISK) private readonly photos: StorageDisk,
   ) {}
 
   /**
@@ -43,7 +94,17 @@ export class StoresService {
   async findPublicBySlug(slug: string): Promise<PublicStore | null> {
     const store = await this.prisma.store.findFirst({
       where: { slug, status: 'Active' },
-      select: { name: true, slug: true, logoUrl: true, primaryColor: true, defaultLanguage: true },
+      select: {
+        name: true,
+        slug: true,
+        logoUrl: true,
+        primaryColor: true,
+        defaultLanguage: true,
+        description: true,
+        contactPhone: true,
+        contactEmail: true,
+        contactAddress: true,
+      },
     });
     if (!store) return null;
     return { ...store, defaultLanguage: store.defaultLanguage === 'en' ? 'en' : 'ar' };
@@ -97,7 +158,7 @@ export class StoresService {
   settings(member: CurrentMember): Promise<StoreSettings> {
     return this.tenant.withTenant(member.storeId, async (tx) => {
       const store = await tx.store.findUniqueOrThrow({ where: { id: member.storeId }, select: SETTINGS_SELECT });
-      return { ...store, shippingFee: store.shippingFee.toFixed(2) };
+      return settingsView(store);
     });
   }
 
@@ -109,18 +170,11 @@ export class StoresService {
   async updateSettings(member: CurrentMember, input: StoreSettingsUpdate): Promise<StoreSettings> {
     try {
       return await this.tenant.withTenant(member.storeId, async (tx) => {
-        const store = await tx.store.update({
-          where: { id: member.storeId },
-          data: {
-            ...(input.shippingFee !== undefined ? { shippingFee: input.shippingFee } : {}),
-            ...(input.lowStockThreshold !== undefined ? { lowStockThreshold: input.lowStockThreshold } : {}),
-            ...(input.requireDifferentReviewer !== undefined
-              ? { requireDifferentReviewer: input.requireDifferentReviewer }
-              : {}),
-          },
-          select: SETTINGS_SELECT,
-        });
-        return { ...store, shippingFee: store.shippingFee.toFixed(2) };
+        // Every key of the schema's output is a store column of the same
+        // name; a key the request left out is undefined and is not written.
+        const data = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
+        const store = await tx.store.update({ where: { id: member.storeId }, data, select: SETTINGS_SELECT });
+        return settingsView(store);
       });
     } catch (error) {
       for (const [constraint, field] of Object.entries(SETTINGS_CHECKS)) {
@@ -131,6 +185,63 @@ export class StoresService {
         }
       }
       throw error;
+    }
+  }
+
+  /**
+   * specs/012-release-candidate research.md R4: the logo file is already on
+   * the photos disk. One transaction locks the store row, swaps in the new
+   * address and key, and returns the old key; the old file goes after the
+   * commit. If the transaction fails, the new file goes instead, so no file
+   * outlives a refused request.
+   */
+  async setLogo(member: CurrentMember, stored: { key: string }): Promise<StoreLogo> {
+    let previous: string | null;
+    let logoUrl: string;
+    try {
+      ({ previous, logoUrl } = await this.tenant.withTenant(member.storeId, async (tx) => {
+        const old = await this.lockLogo(tx, member.storeId);
+        const url = this.photos.url(stored.key);
+        await tx.store.update({
+          where: { id: member.storeId },
+          data: { logoUrl: url, logoStorageKey: stored.key },
+        });
+        return { previous: old, logoUrl: url };
+      }));
+    } catch (error) {
+      await this.discardLogo(stored.key);
+      throw error;
+    }
+    if (previous) await this.discardLogo(previous);
+    return { logoUrl };
+  }
+
+  /** Clears the logo, then deletes its file. No logo is not an error. */
+  async removeLogo(member: CurrentMember): Promise<void> {
+    const previous = await this.tenant.withTenant(member.storeId, async (tx) => {
+      const old = await this.lockLogo(tx, member.storeId);
+      if (old) {
+        await tx.store.update({ where: { id: member.storeId }, data: { logoUrl: null, logoStorageKey: null } });
+      }
+      return old;
+    });
+    if (previous) await this.discardLogo(previous);
+  }
+
+  /** The store row, locked against a second logo change; its current file key. */
+  private async lockLogo(tx: Tx, storeId: string): Promise<string | null> {
+    const rows = await tx.$queryRaw<{ logo_storage_key: string | null }[]>`
+      SELECT logo_storage_key FROM stores WHERE id = ${storeId}::uuid FOR UPDATE`;
+    return rows[0]?.logo_storage_key ?? null;
+  }
+
+  /** A logo file that will not go is logged and left behind, as product photos are. */
+  private async discardLogo(key: string): Promise<void> {
+    try {
+      await this.photos.delete(key);
+    } catch (error) {
+      this.logger.error('A logo file could not be deleted; it stays on the disk.');
+      Sentry.captureException(error);
     }
   }
 

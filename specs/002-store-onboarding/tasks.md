@@ -382,7 +382,7 @@ store get 404. The frontend resolver picks the storefront for both address forms
 - [X] T074 Review finding: the `/auth/me` loaded with the confirmation page could predate the confirmation, so "continue" bounced back to `/verify-email`. apps/frontend/src/features/admin/auth/verify-email-page.tsx refetches it first
 - [X] T075 Implementation finding: a disabled member read as "no store" and was sent to create one. `Me.disabled` (contracts/http-api.md) routes them to the disabled notice (T064)
 - [X] T076 Implementation finding: quickstart § 5 step 6 needs `/s/{slug}` to show the store or "not found". apps/frontend/src/features/storefront/store/ does that through `GET /public/stores/:slug`, and e2e/members-and-storefront.spec.ts covers it
-- [ ] T077 Follow-up: the main web bundle is 718 kB (226 kB gzipped) after week 2; the admin is already split out. Split Sentry and zod out of the first load before the storefront catalog (week 4)
+- [X] T077 Follow-up: the main web bundle is 718 kB (226 kB gzipped) after week 2; the admin is already split out. Split Sentry and zod out of the first load before the storefront catalog (week 4). Done in week 12 (specs/012-release-candidate T040): the entry went from 526.60 kB / 169.76 kB gzip to 434.32 kB / 138.08 kB with Sentry in its own lazy chunk; zod stays, because the storefront forms need it
 
 ---
 

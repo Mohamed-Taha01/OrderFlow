@@ -97,7 +97,7 @@ test('the counters open their lists, and the different-reviewer setting is switc
   const setting = page.getByRole('checkbox', { name: 'المراجع يجب أن يكون شخصًا غير من جهّز الطلب' });
   await expect(setting).not.toBeChecked();
   await setting.check();
-  await page.getByRole('button', { name: 'حفظ' }).click();
+  await page.getByRole('button', { name: 'حفظ', exact: true }).click();
   await expect(page.getByText('تم حفظ الإعدادات')).toBeVisible();
 
   // The owner prepares the order, then may not review it.

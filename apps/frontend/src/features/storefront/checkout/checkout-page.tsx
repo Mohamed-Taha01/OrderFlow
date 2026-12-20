@@ -228,7 +228,7 @@ export function CheckoutPage({ slug, home }: { slug: string; home: string }) {
                 <p className="font-medium">{t.cashOnDelivery}</p>
                 <p className="text-sm text-muted-foreground">{t.cashOnDeliveryHint}</p>
               </div>
-              <BanknoteIcon className="size-6 shrink-0 text-primary" aria-hidden />
+              <BanknoteIcon className="size-6 shrink-0 text-primary-text" aria-hidden />
             </div>
           </section>
         </div>
@@ -240,7 +240,7 @@ export function CheckoutPage({ slug, home }: { slug: string; home: string }) {
         >
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="font-semibold">{t.summary}</h2>
-            <Link to={storePath(home, 'cart')} className="text-sm font-medium text-primary hover:underline">
+            <Link to={storePath(home, 'cart')} className="text-sm font-medium text-primary-text hover:underline">
               {t.editCart}
             </Link>
           </div>
@@ -261,7 +261,7 @@ export function CheckoutPage({ slug, home }: { slug: string; home: string }) {
             ) : null}
             <div className="flex items-center gap-3">
               <div className="grid shrink-0 lg:hidden">
-                <span className="text-lg leading-tight font-bold text-primary tabular-nums" aria-hidden>
+                <span className="text-lg leading-tight font-bold text-primary-text tabular-nums" aria-hidden>
                   {formatMoney(data.total, locale)}
                 </span>
                 <a href="#order-summary" className="text-xs font-medium text-muted-foreground underline-offset-4 hover:underline">
@@ -316,7 +316,7 @@ function SectionTitle({
   as?: 'legend' | 'h2'
 }) {
   const number = (
-    <span className="flex size-7 items-center justify-center rounded-full bg-primary/10 text-sm text-primary tabular-nums" aria-hidden>
+    <span className="flex size-7 items-center justify-center rounded-full bg-primary/10 text-sm text-primary-text tabular-nums" aria-hidden>
       {formatNumber(step, locale)}
     </span>
   )

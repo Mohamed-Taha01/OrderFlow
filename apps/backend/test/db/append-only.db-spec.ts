@@ -247,9 +247,12 @@ const allowed: Statement[] = [
     ],
   ],
   [
-    'changing a store slug',
+    // The store row is not append-only. Week 12 (specs/012-release-candidate
+    // R2) revoked UPDATE on slug, currency, and timezone, so the example is
+    // the name, which the settings screen edits.
+    'changing a store name',
     (w) => [
-      `UPDATE stores SET slug = 'renamed-' || substr(id::text, 1, 8) WHERE id = $1`,
+      `UPDATE stores SET name = 'Renamed ' || substr(id::text, 1, 8) WHERE id = $1`,
       [w.storeId],
     ],
   ],

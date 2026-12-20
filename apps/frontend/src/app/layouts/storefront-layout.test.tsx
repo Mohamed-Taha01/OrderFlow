@@ -21,9 +21,96 @@ function store(status: number, body: unknown) {
   )
 }
 
-const runx = { name: 'رن إكس', slug: 'runx', logoUrl: null, primaryColor: '#fde68a', defaultLanguage: 'ar' }
+const runx = {
+  name: 'رن إكس',
+  slug: 'runx',
+  logoUrl: null,
+  primaryColor: '#fde68a',
+  defaultLanguage: 'ar',
+  description: null,
+  contactPhone: null,
+  contactEmail: null,
+  contactAddress: null,
+}
 
 describe('StorefrontLayout', () => {
+  describe('identity in the footer (specs/012-release-candidate US2, R7)', () => {
+    const full = {
+      ...runx,
+      logoUrl: 'http://files.test/stores/s/logo/a.png',
+      description: 'أحذية مصنوعة يدويًا في القاهرة',
+      contactPhone: '+201012345678',
+      contactEmail: 'hello@runx.example',
+      contactAddress: 'مدينة نصر، القاهرة',
+    }
+
+    it("shows the store's description in place of the generic line, and the contact block", async () => {
+      store(200, full)
+      renderPage(
+        <StorefrontLayout slug="runx" home="/">
+          <p>page</p>
+        </StorefrontLayout>,
+      )
+      const footer = await screen.findByRole('contentinfo')
+      expect(within(footer).getByText('أحذية مصنوعة يدويًا في القاهرة')).toBeInTheDocument()
+      expect(within(footer).queryByText('منتجات مختارة بعناية، تطلبها في دقيقة وتدفع عند الاستلام.')).not.toBeInTheDocument()
+
+      const contact = within(footer).getByRole('region', { name: 'تواصل معنا' })
+      const call = within(contact).getByRole('link', { name: /اتصال/ })
+      expect(call).toHaveAttribute('href', 'tel:+201012345678')
+      expect(within(call).getByText('+201012345678')).toHaveAttribute('dir', 'ltr')
+      const whatsapp = within(contact).getByRole('link', { name: /واتساب/ })
+      expect(whatsapp).toHaveAttribute('href', 'https://wa.me/201012345678')
+      expect(whatsapp).toHaveAttribute('target', '_blank')
+      expect(whatsapp).toHaveAttribute('rel', expect.stringContaining('noopener'))
+      expect(within(contact).getByRole('link', { name: /hello@runx.example/ })).toHaveAttribute(
+        'href',
+        'mailto:hello@runx.example',
+      )
+      expect(within(contact).getByText('مدينة نصر، القاهرة')).toBeInTheDocument()
+
+      const header = screen.getByRole('banner')
+      expect(header.querySelector('img')).toHaveAttribute('src', full.logoUrl)
+    })
+
+    it('hides the email and address lines when they are not set', async () => {
+      store(200, { ...full, contactEmail: null, contactAddress: null })
+      renderPage(
+        <StorefrontLayout slug="runx" home="/">
+          <p>page</p>
+        </StorefrontLayout>,
+      )
+      const contact = await screen.findByRole('region', { name: 'تواصل معنا' })
+      expect(within(contact).getAllByRole('link')).toHaveLength(2)
+      expect(within(contact).queryByText('مدينة نصر، القاهرة')).not.toBeInTheDocument()
+    })
+
+    it('shows no contact block and the generic line for a store with neither', async () => {
+      store(200, runx)
+      renderPage(
+        <StorefrontLayout slug="runx" home="/">
+          <p>page</p>
+        </StorefrontLayout>,
+      )
+      const footer = await screen.findByRole('contentinfo')
+      expect(within(footer).queryByRole('region', { name: 'تواصل معنا' })).not.toBeInTheDocument()
+      expect(within(footer).getByText('منتجات مختارة بعناية، تطلبها في دقيقة وتدفع عند الاستلام.')).toBeInTheDocument()
+    })
+
+    it('reads in English, left to right', async () => {
+      store(200, { ...full, defaultLanguage: 'en' })
+      renderPage(
+        <StorefrontLayout slug="runx" home="/">
+          <p>page</p>
+        </StorefrontLayout>,
+      )
+      const contact = await screen.findByRole('region', { name: 'Contact us' })
+      await waitFor(() => expect(document.documentElement).toHaveAttribute('dir', 'ltr'))
+      expect(within(contact).getByRole('link', { name: /Call/ })).toBeInTheDocument()
+      expect(within(contact).getByRole('link', { name: /WhatsApp/ })).toBeInTheDocument()
+    })
+  })
+
   it("shows the store's name, its first letter for a missing logo, and its color with readable text", async () => {
     store(200, runx)
     const { container } = renderPage(

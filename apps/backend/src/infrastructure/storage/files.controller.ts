@@ -6,8 +6,13 @@ import { ApiError } from '../../common/errors/api-error';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
-/** The only keys this app writes (research.md R2). Anything else is not found. */
-const PHOTO_KEY = new RegExp(`^stores/${UUID}/photos/${UUID}\\.(jpg|png|webp)$`);
+/**
+ * The only keys this app writes: product photos (specs/003 research.md R2)
+ * and the store logo (specs/012-release-candidate R4). Anything else is not found.
+ */
+const SERVED_KEY = new RegExp(`^stores/${UUID}/(photos|logo)/${UUID}\\.(jpg|png|webp)$`);
+
+export const isServedKey = (key: string): boolean => SERVED_KEY.test(key);
 
 const notFound = () => new ApiError(404, 'not_found', 'No such file.');
 
@@ -32,7 +37,7 @@ export class FilesController {
   ): Promise<StreamableFile | undefined> {
     if (this.config.get<string>('STORAGE_DRIVER') === 's3') throw notFound();
     const key = Array.isArray(segments) ? segments.join('/') : segments;
-    if (!PHOTO_KEY.test(key)) throw notFound();
+    if (!isServedKey(key)) throw notFound();
     return serveFile(this.photos, key, {
       req,
       res,

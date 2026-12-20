@@ -66,6 +66,26 @@ describe('scrubPii', () => {
   });
 });
 
+describe('scrubbing store contact details (specs/012-release-candidate R8)', () => {
+  it('redacts the contact phone, email, and address of a settings body or a public store', () => {
+    expect(
+      scrubPii({
+        name: 'Nour Shoes',
+        contactPhone: '+201012345678',
+        contact_address: 'Nasr City, Cairo',
+        contactEmail: 'hello@nour.example',
+        description: 'Shoes',
+      }),
+    ).toEqual({
+      name: 'Nour Shoes',
+      contactPhone: '[redacted]',
+      contact_address: '[redacted]',
+      contactEmail: '[redacted]',
+      description: 'Shoes',
+    });
+  });
+});
+
 describe('scrubSentryEvent', () => {
   it('drops auth headers and cookies', () => {
     const scrubbed = scrubSentryEvent({
